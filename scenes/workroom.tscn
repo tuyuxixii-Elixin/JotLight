@@ -1,0 +1,152 @@
+[gd_scene format=3 uid="uid://dmjxwya3fefnd"]
+
+[ext_resource type="PackedScene" uid="uid://l2381g4owgey" path="res://scenes/player.tscn" id="1_elkf2"]
+[ext_resource type="Script" uid="uid://tms1ej0iolhn" path="res://scripts/milk_source.gd" id="2_gdo2d"]
+[ext_resource type="Script" uid="uid://mlh86u6ujdxw" path="res://scripts/plain_machine.gd" id="3_x0ibe"]
+[ext_resource type="Script" uid="uid://bqaw0j8i45vlv" path="res://scripts/delivery_window.gd" id="4_q7hfn"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_elkf2"]
+size = Vector2(1280, 32)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_gdo2d"]
+size = Vector2(1280, 32)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_x0ibe"]
+size = Vector2(32, 720)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_q7hfn"]
+size = Vector2(32, 720)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_tw2xq"]
+size = Vector2(600, 220)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_6bt61"]
+size = Vector2(32, 528)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_sugnv"]
+size = Vector2(128, 72)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_v13bb"]
+size = Vector2(80, 72)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_i2mp3"]
+size = Vector2(128, 72)
+
+[node name="Workroom" type="Node2D" unique_id=869859891]
+
+[node name="Player" parent="." unique_id=91213919 instance=ExtResource("1_elkf2")]
+position = Vector2(760, 560)
+
+[node name="Walls" type="StaticBody2D" parent="." unique_id=1350087034]
+
+[node name="TopWall" type="CollisionShape2D" parent="Walls" unique_id=669304099]
+position = Vector2(640, -8)
+shape = SubResource("RectangleShape2D_elkf2")
+
+[node name="BottomWall" type="CollisionShape2D" parent="Walls" unique_id=1383482815]
+position = Vector2(640, 728)
+shape = SubResource("RectangleShape2D_gdo2d")
+
+[node name="LeftWall" type="CollisionShape2D" parent="Walls" unique_id=802153340]
+position = Vector2(-8, 360)
+shape = SubResource("RectangleShape2D_x0ibe")
+
+[node name="RightWall" type="CollisionShape2D" parent="Walls" unique_id=1215288736]
+position = Vector2(1288, 360)
+shape = SubResource("RectangleShape2D_q7hfn")
+
+[node name="Island" type="StaticBody2D" parent="." unique_id=19156905]
+position = Vector2(760, 340)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Island" unique_id=783845067]
+shape = SubResource("RectangleShape2D_tw2xq")
+
+[node name="IslandVisual" type="ColorRect" parent="Island" unique_id=1367377638]
+offset_left = -300.0
+offset_top = -110.0
+offset_right = 300.0
+offset_bottom = 110.0
+color = Color(0.50980395, 0.60784316, 0.6, 1)
+
+[node name="Divider" type="StaticBody2D" parent="." unique_id=2028195712]
+position = Vector2(320, 264)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Divider" unique_id=1909502775]
+shape = SubResource("RectangleShape2D_6bt61")
+
+[node name="DividerVisual" type="ColorRect" parent="Divider" unique_id=1841849379]
+offset_left = -16.0
+offset_top = -264.0
+offset_right = 16.0
+offset_bottom = 264.0
+color = Color(0.32156864, 0.40392157, 0.39215687, 1)
+
+[node name="MilkSource" type="Area2D" parent="." unique_id=827717080]
+position = Vector2(560, 192)
+script = ExtResource("2_gdo2d")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="MilkSource" unique_id=92537074]
+shape = SubResource("RectangleShape2D_sugnv")
+
+[node name="Prompt" type="Label" parent="MilkSource" unique_id=1831737878]
+offset_left = -80.0
+offset_top = 48.0
+offset_right = 80.0
+offset_bottom = 88.0
+text = "进料口"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="HandLabel" type="Label" parent="." unique_id=893009827]
+custom_minimum_size = Vector2(24, 24)
+custom_maximum_size = Vector2(200, 40)
+offset_right = 40.0
+offset_bottom = 23.0
+theme_override_font_sizes/font_size = 22
+text = "手持：空"
+
+[node name="PlainMachine" type="Area2D" parent="." unique_id=959220457]
+position = Vector2(520, 488)
+script = ExtResource("3_x0ibe")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="PlainMachine" unique_id=1062641373]
+shape = SubResource("RectangleShape2D_v13bb")
+
+[node name="MachineVisual" type="ColorRect" parent="PlainMachine" unique_id=1385600049]
+offset_left = -52.0
+offset_top = -120.0
+offset_right = 52.0
+offset_bottom = -44.0
+color = Color(0.84705883, 0.78039217, 0.6392157, 1)
+
+[node name="Prompt" type="Label" parent="PlainMachine" unique_id=1754935593]
+offset_left = -58.0
+offset_top = -112.0
+offset_right = 58.0
+offset_bottom = -52.0
+text = "原味机"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="ProcessTimer" type="Timer" parent="PlainMachine" unique_id=513866483]
+wait_time = 4.0
+one_shot = true
+
+[node name="PickupTimer" type="Timer" parent="PlainMachine" unique_id=1254265310]
+wait_time = 3.0
+one_shot = true
+
+[node name="DeliveryWindow" type="Area2D" parent="." unique_id=723516734]
+position = Vector2(960, 192)
+script = ExtResource("4_q7hfn")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="DeliveryWindow" unique_id=1866071436]
+shape = SubResource("RectangleShape2D_i2mp3")
+
+[node name="Prompt" type="Label" parent="DeliveryWindow" unique_id=1902011060]
+offset_left = -90.0
+offset_top = 48.0
+offset_right = 90.0
+offset_bottom = 108.0
+horizontal_alignment = 1
+vertical_alignment = 1
