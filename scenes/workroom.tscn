@@ -2,8 +2,13 @@
 
 [ext_resource type="PackedScene" uid="uid://l2381g4owgey" path="res://scenes/player.tscn" id="1_elkf2"]
 [ext_resource type="Script" uid="uid://tms1ej0iolhn" path="res://scripts/milk_source.gd" id="2_gdo2d"]
-[ext_resource type="Script" uid="uid://mlh86u6ujdxw" path="res://scripts/plain_machine.gd" id="3_x0ibe"]
+[ext_resource type="PackedScene" uid="uid://dfjeh18pbekd1" path="res://scenes/plain_machine.tscn" id="3_6bt61"]
 [ext_resource type="Script" uid="uid://bqaw0j8i45vlv" path="res://scripts/delivery_window.gd" id="4_q7hfn"]
+[ext_resource type="Script" uid="uid://cmxx0t4mqk6dx" path="res://scripts/phase_broadcast.gd" id="5_i2mp3"]
+[ext_resource type="Script" uid="uid://4c07ca64uwkw" path="res://scripts/order_manager.gd" id="5_tw2xq"]
+[ext_resource type="Script" uid="uid://dvy26d1a341ex" path="res://scripts/game_manager.gd" id="6_6bt61"]
+[ext_resource type="Script" uid="uid://o6e2tvog7lg7" path="res://scripts/rest_pad.gd" id="7_sugnv"]
+[ext_resource type="Script" uid="uid://d0rnuhi0irdx1" path="res://scripts/start_screen.gd" id="8_v13bb"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_elkf2"]
 size = Vector2(1280, 32)
@@ -26,11 +31,17 @@ size = Vector2(32, 528)
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_sugnv"]
 size = Vector2(128, 72)
 
-[sub_resource type="RectangleShape2D" id="RectangleShape2D_v13bb"]
-size = Vector2(80, 72)
-
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_i2mp3"]
 size = Vector2(128, 72)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_6bt61"]
+bg_color = Color(0.09019608, 0.13725491, 0.18039216, 1)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_sugnv"]
+bg_color = Color(0.33333334, 0.7254902, 0.5411765, 1)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_v13bb"]
+size = Vector2(200, 120)
 
 [node name="Workroom" type="Node2D" unique_id=869859891]
 
@@ -105,36 +116,31 @@ offset_bottom = 23.0
 theme_override_font_sizes/font_size = 22
 text = "手持：空"
 
-[node name="PlainMachine" type="Area2D" parent="." unique_id=959220457]
-position = Vector2(520, 488)
-script = ExtResource("3_x0ibe")
+[node name="PlainMachine" parent="." unique_id=1239788110 instance=ExtResource("3_6bt61")]
+position = Vector2(480, 580)
+machine_side = "上方"
 
-[node name="CollisionShape2D" type="CollisionShape2D" parent="PlainMachine" unique_id=1062641373]
-shape = SubResource("RectangleShape2D_v13bb")
+[node name="RedDateMachine" parent="." unique_id=1491181237 instance=ExtResource("3_6bt61")]
+position = Vector2(760, 200)
+flavor = "红枣"
+machine_color = Color(0.6627451, 0.33333334, 0.33333334, 1)
 
-[node name="MachineVisual" type="ColorRect" parent="PlainMachine" unique_id=1385600049]
-offset_left = -52.0
-offset_top = -120.0
-offset_right = 52.0
-offset_bottom = -44.0
-color = Color(0.84705883, 0.78039217, 0.6392157, 1)
+[node name="ChocolateMachine" parent="." unique_id=800404878 instance=ExtResource("3_6bt61")]
+position = Vector2(410, 200)
+flavor = "巧克力"
+machine_color = Color(0.4745098, 0.33333334, 0.28235295, 1)
 
-[node name="Prompt" type="Label" parent="PlainMachine" unique_id=1754935593]
-offset_left = -58.0
-offset_top = -112.0
-offset_right = 58.0
-offset_bottom = -52.0
-text = "原味机"
-horizontal_alignment = 1
-vertical_alignment = 1
+[node name="BananaMachine" parent="." unique_id=54537605 instance=ExtResource("3_6bt61")]
+position = Vector2(1100, 360)
+flavor = "香蕉"
+machine_side = "左侧"
+machine_color = Color(0.84705883, 0.72156864, 0.21960784, 1)
 
-[node name="ProcessTimer" type="Timer" parent="PlainMachine" unique_id=513866483]
-wait_time = 4.0
-one_shot = true
-
-[node name="PickupTimer" type="Timer" parent="PlainMachine" unique_id=1254265310]
-wait_time = 3.0
-one_shot = true
+[node name="EggMachine" parent="." unique_id=91495585 instance=ExtResource("3_6bt61")]
+position = Vector2(1040, 580)
+flavor = "鸡蛋"
+machine_side = "上方"
+machine_color = Color(0.8509804, 0.54509807, 0.27058825, 1)
 
 [node name="DeliveryWindow" type="Area2D" parent="." unique_id=723516734]
 position = Vector2(960, 192)
@@ -150,3 +156,236 @@ offset_right = 90.0
 offset_bottom = 108.0
 horizontal_alignment = 1
 vertical_alignment = 1
+
+[node name="HUD" type="CanvasLayer" parent="." unique_id=2091159367]
+
+[node name="OrderContainer" type="HBoxContainer" parent="HUD" unique_id=1924384757]
+offset_left = 140.0
+offset_top = 10.0
+offset_right = 1140.0
+offset_bottom = 70.0
+theme_override_constants/separation = 15
+alignment = 1
+
+[node name="OrderPanel" type="ColorRect" parent="HUD/OrderContainer" unique_id=2127516349]
+custom_minimum_size = Vector2(300, 60)
+layout_mode = 2
+color = Color(0.14901961, 0.20784314, 0.27058825, 1)
+
+[node name="OrderLabel" type="Label" parent="HUD/OrderContainer/OrderPanel" unique_id=1923405748]
+layout_mode = 0
+offset_right = 300.0
+offset_bottom = 60.0
+theme_override_font_sizes/font_size = 20
+text = "当前订单：原味牛奶 × 1"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="TimePanel" type="ColorRect" parent="HUD" unique_id=1076926773]
+offset_left = 1110.0
+offset_top = 10.0
+offset_right = 1270.0
+offset_bottom = 70.0
+color = Color(0.14901961, 0.20784314, 0.27058825, 1)
+
+[node name="TimeLabel" type="Label" parent="HUD/TimePanel" unique_id=1999130792]
+layout_mode = 0
+offset_right = 160.0
+offset_bottom = 30.0
+theme_override_font_sizes/font_size = 18
+text = "剩余时间：160秒"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="PhaseLabel" type="Label" parent="HUD/TimePanel" unique_id=2047640899]
+layout_mode = 0
+offset_top = 30.0
+offset_right = 160.0
+offset_bottom = 60.0
+theme_override_font_sizes/font_size = 16
+text = "第一阶段"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="CortisolPanel" type="ColorRect" parent="HUD" unique_id=1489574614]
+offset_left = 10.0
+offset_top = 50.0
+offset_right = 250.0
+offset_bottom = 114.0
+color = Color(0.14901961, 0.20784314, 0.27058825, 1)
+
+[node name="CortisolLabel" type="Label" parent="HUD/CortisolPanel" unique_id=1983414733]
+layout_mode = 0
+offset_top = 2.0
+offset_right = 240.0
+offset_bottom = 32.0
+theme_override_font_sizes/font_size = 18
+text = "皮质醇：15 / 100"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="CortisolBar" type="ProgressBar" parent="HUD/CortisolPanel" unique_id=1734580690]
+layout_mode = 0
+offset_left = 10.0
+offset_top = 36.0
+offset_right = 230.0
+offset_bottom = 54.0
+theme_override_styles/background = SubResource("StyleBoxFlat_6bt61")
+theme_override_styles/fill = SubResource("StyleBoxFlat_sugnv")
+step = 1.0
+value = 15.0
+show_percentage = false
+
+[node name="ResultPanel" type="ColorRect" parent="HUD" unique_id=307678459]
+z_index = 100
+offset_right = 1280.0
+offset_bottom = 720.0
+color = Color(0.0627451, 0.09411765, 0.1254902, 0.8)
+
+[node name="ResultCard" type="ColorRect" parent="HUD/ResultPanel" unique_id=585060954]
+layout_mode = 0
+offset_left = 380.0
+offset_top = 100.0
+offset_right = 900.0
+offset_bottom = 620.0
+color = Color(0.14509805, 0.20392157, 0.26666668, 1)
+
+[node name="ResultTitle" type="Label" parent="HUD/ResultPanel/ResultCard" unique_id=1568825078]
+layout_mode = 0
+offset_left = -380.0
+offset_top = -110.0
+offset_right = 140.0
+offset_bottom = -50.0
+theme_override_colors/font_color = Color(0.9490196, 0.83137256, 0.60784316, 1)
+theme_override_font_sizes/font_size = 30
+text = "本日考核结束"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="SuccessLabel" type="Label" parent="HUD/ResultPanel/ResultCard" unique_id=1585242961]
+layout_mode = 0
+offset_top = 110.0
+offset_right = 520.0
+offset_bottom = 160.0
+theme_override_colors/font_color = Color(0.4509804, 0.8392157, 0.6392157, 1)
+theme_override_font_sizes/font_size = 24
+text = "成功交付：0 单"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="FailLabel" type="Label" parent="HUD/ResultPanel/ResultCard" unique_id=1276227780]
+layout_mode = 0
+offset_top = 170.0
+offset_right = 520.0
+offset_bottom = 220.0
+theme_override_colors/font_color = Color(0.9411765, 0.5019608, 0.5019608, 1)
+theme_override_font_sizes/font_size = 24
+text = "失败订单：0 单"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="FinalCortisolLabel" type="Label" parent="HUD/ResultPanel/ResultCard" unique_id=488411848]
+layout_mode = 0
+offset_top = 230.0
+offset_right = 221.0
+offset_bottom = 280.0
+theme_override_colors/font_color = Color(0.9490196, 0.83137256, 0.60784316, 1)
+theme_override_font_sizes/font_size = 24
+text = "最终皮质醇：0 / 100"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="FinalScoreLabel" type="Label" parent="HUD/ResultPanel/ResultCard" unique_id=1302626007]
+layout_mode = 0
+offset_top = 280.0
+offset_right = 221.0
+offset_bottom = 330.0
+theme_override_colors/font_color = Color(0.9490196, 0.83137256, 0.60784316, 1)
+theme_override_font_sizes/font_size = 24
+text = "最终评优分：35"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="BroadcastLabel" type="Label" parent="HUD/ResultPanel/ResultCard" unique_id=1277840570]
+layout_mode = 0
+offset_top = 335.0
+offset_right = 520.0
+offset_bottom = 385.0
+theme_override_colors/font_color = Color(1, 0.4, 0.4, 1)
+theme_override_font_sizes/font_size = 20
+text = "059，本日牛奶评分：59.00。"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="RestartButton" type="Button" parent="HUD/ResultPanel/ResultCard" unique_id=255305215]
+layout_mode = 0
+offset_left = 150.0
+offset_top = 420.0
+offset_right = 370.0
+offset_bottom = 480.0
+theme_override_font_sizes/font_size = 22
+text = "重新开始"
+
+[node name="ScoreLabel" type="Label" parent="HUD" unique_id=808623980]
+offset_left = 10.0
+offset_top = 120.0
+offset_right = 250.0
+offset_bottom = 170.0
+theme_override_colors/font_color = Color(0.9490196, 0.83137256, 0.60784316, 1)
+theme_override_font_sizes/font_size = 24
+text = "评优分：35"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="PhaseBroadcast" type="Label" parent="HUD" unique_id=946901966]
+offset_right = 40.0
+offset_bottom = 23.0
+script = ExtResource("5_i2mp3")
+
+[node name="OrderManager" type="Node" parent="." unique_id=1721200182]
+script = ExtResource("5_tw2xq")
+
+[node name="SpawnTimer" type="Timer" parent="OrderManager" unique_id=1229527416]
+wait_time = 15.0
+one_shot = true
+
+[node name="GameManager" type="Node" parent="." unique_id=1585837937]
+script = ExtResource("6_6bt61")
+
+[node name="RestPad" type="Area2D" parent="." unique_id=2021512799]
+position = Vector2(160, 320)
+script = ExtResource("7_sugnv")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="RestPad" unique_id=1866344042]
+shape = SubResource("RectangleShape2D_v13bb")
+
+[node name="Mat" type="ColorRect" parent="RestPad" unique_id=1545899006]
+z_index = -1
+offset_left = -100.0
+offset_top = -60.0
+offset_right = 100.0
+offset_bottom = 60.0
+color = Color(0.19215687, 0.32941177, 0.31764707, 1)
+
+[node name="Prompt" type="Label" parent="RestPad" unique_id=1559196916]
+offset_left = -145.0
+offset_top = 88.0
+offset_right = 145.0
+offset_bottom = 120.0
+text = "空手站上垫子 · 长按空格5秒"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="RestBar" type="ProgressBar" parent="RestPad" unique_id=749053597]
+offset_left = -100.0
+offset_top = 72.0
+offset_right = 100.0
+offset_bottom = 82.0
+show_percentage = false
+
+[node name="RestTimer" type="Timer" parent="RestPad" unique_id=1747038138]
+wait_time = 5.0
+one_shot = true
+
+[node name="StartScreen" type="CanvasLayer" parent="." unique_id=1779122925]
+script = ExtResource("8_v13bb")
