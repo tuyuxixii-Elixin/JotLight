@@ -1,3 +1,16 @@
 # Godot 4+ specific ignores
 .godot/
 /android/
+
+# Local editor settings and generated builds
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+/export/
+/build/
+/dist/
+*.pck
+*.exe
+*.log
+export_credentials.cfg
