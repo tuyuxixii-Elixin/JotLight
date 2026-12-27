@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://l2381g4owgey"]
 
-[ext_resource type="Texture2D" uid="uid://ccwgvo5vx6d3b" path="res://icon.svg" id="1_3vyb7"]
+[ext_resource type="Texture2D" path="res://assets/feishu/linmo.png" id="1_3vyb7"]
 [ext_resource type="Script" uid="uid://mhlnwsn8xe6c" path="res://scripts/player.gd" id="1_g2els"]
 
 [sub_resource type="CircleShape2D" id="CircleShape2D_bac58"]
@@ -11,8 +11,15 @@ motion_mode = 1
 script = ExtResource("1_g2els")
 
 [node name="Sprite2D" type="Sprite2D" parent="." unique_id=483081480]
-scale = Vector2(0.375, 0.375)
+position = Vector2(0, -13)
+texture_filter = 4
+scale = Vector2(0.083, 0.083)
 texture = ExtResource("1_3vyb7")
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=279411522]
 shape = SubResource("CircleShape2D_bac58")
+
+[node name="NavigationAgent2D" type="NavigationAgent2D" parent="."]
+path_desired_distance = 3.0
+target_desired_distance = 4.0
+radius = 16.0
