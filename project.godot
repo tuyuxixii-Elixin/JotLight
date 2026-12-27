@@ -10,16 +10,22 @@ config_version=5
 
 [application]
 
-config/name="JotLight059"
+config/name="JotLight059-B"
+run/main_scene="res://scenes/title.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 config/icon="res://icon.svg"
+
+[autoload]
+
+RunState="*res://scripts/run_state.gd"
 
 [display]
 
 window/size/viewport_width=1280
 window/size/viewport_height=720
+window/size/mode=3
 window/stretch/mode="canvas_items"
-window/stretch/aspect="expand"
+window/stretch/aspect="keep"
 
 [gui]
 

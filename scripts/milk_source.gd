@@ -6,13 +6,20 @@ extends Area2D
 
 var player_near: bool = false
 
+const UI = preload("res://scripts/game_ui.gd")
+var badge: TextureRect
+
 func _ready() -> void:
+	badge = UI.image(self,"station_source",Rect2(prompt.position+Vector2(3,0),Vector2(154,43)))
+	prompt.hide()
 	body_entered.connect(_on_body_entered)
 	body_exited.connect(_on_body_exited)
 
 func _on_body_entered(body: Node2D) -> void:
 	if body == player:
 		player_near = true
+		badge.hide()
+		prompt.show()
 
 		if player.held_item == "":
 			prompt.text = "[E] 获取原奶"
@@ -22,6 +29,8 @@ func _on_body_entered(body: Node2D) -> void:
 func _on_body_exited(body: Node2D) -> void:
 	if body == player:
 		player_near = false
+		badge.show()
+		prompt.hide()
 		prompt.text = "进料口"
 
 func _unhandled_input(event: InputEvent) -> void:

@@ -1,0 +1,66 @@
+extends RefCounted
+
+# 只把贴图作为底层，保留实时文字和原有鼠标交互。
+const JUDGE = preload("res://assets/feishu/icon_judge.png")
+const WATCH = preload("res://assets/feishu/icon_watch.png")
+const DOT_MATRIX_FONT = preload("res://assets/fonts/dotted_hud.tres")
+const FLAVORS := {"原味":"plain","鸡蛋":"egg","红枣":"jujube","巧克力":"chocolate","香蕉":"banana"}
+
+static func emblem(parent: Node, rect: Rect2) -> TextureRect:
+	var icon := TextureRect.new()
+	icon.name = "JudgeBadge"
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon.texture = JUDGE
+	icon.position = rect.position
+	icon.size = rect.size
+	parent.add_child(icon)
+	return icon
+
+
+static func tex(key: String) -> Texture2D:
+	return load("res://assets/ui/ui_" + key + ".png")
+
+
+static func image(parent: Node,key: String,rect: Rect2,behind := false) -> TextureRect:
+	var item := TextureRect.new()
+	item.position = rect.position
+	item.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	item.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(item)
+	item.texture = tex(key)
+	item.size = rect.size
+	if behind:
+		parent.move_child(item,0)
+	return item
+
+
+static func skin(b: Button, kind := "button"):
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var plain := kind == "button"
+	for key in ["normal","hover","pressed","disabled"]:
+		var style := StyleBoxTexture.new()
+		style.texture = tex(kind+"_"+("normal" if not plain and key=="disabled" else key))
+		style.content_margin_left = 0
+		style.content_margin_right = 0
+		style.content_margin_top = 0
+		style.content_margin_bottom = 0
+		b.add_theme_stylebox_override(key,style)
+		b.add_theme_color_override("font_"+key+"_color",Color("3b2315" if key == "hover" else "fff3da") if plain else Color.TRANSPARENT)
+	b.add_theme_color_override("font_color",Color("fff3da") if plain else Color.TRANSPARENT)
+	b.add_theme_color_override("font_focus_color",Color("fff3da") if plain else Color.TRANSPARENT)
+	b.add_theme_stylebox_override("focus",StyleBoxEmpty.new())
+
+
+static func ink(l: Label,rect: Rect2,px: int,font: Font = null):
+	l.clip_text = true
+	l.position = rect.position
+	l.size = rect.size
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size",px)
+	if font != null: l.add_theme_font_override("font",font)
+	l.add_theme_color_override("font_color",Color("3b291c"))
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
