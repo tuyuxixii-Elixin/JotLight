@@ -149,7 +149,40 @@ func update_next_order_notice() -> void:
 		next_order_notice.text = "本关订单已派完" if all_issued else "下一单  ·  %d 秒" % ceili(delay)
 
 
-func create_order(practice_product := "", entry_delay := 0.0) -> void:
+func queue_snapshot() -> Dictionary:
+	var pending := []
+	for order in orders:
+		pending.append({"id": order.id, "product": order.product, "time_left": order.time_left})
+	return {
+		"pending": pending, "order_id": order_id, "delay": delay, "products": products.duplicate(),
+		"failed": failed_count, "level_failed": level_failed,
+	}
+
+
+func restore_queue(data: Dictionary, running: bool) -> void:
+	failed_count = int(data.get("failed", 0))
+	level_failed = int(data.get("level_failed", 0))
+	if not running:
+		return
+	clear_orders()
+	order_id = clampi(int(data.get("order_id", 0)), 0, order_limit())
+	delay = maxf(float(data.get("delay", 0)), 0)
+	products.assign(data.get("products", []))
+	for saved in data.get("pending", []):
+		if orders.size() >= capacity:
+			break
+		if saved.product not in PRACTICE_PRODUCTS and saved.product not in ADVANCED_PRODUCTS:
+			continue
+		# 复用订单绘制，但不消耗下一张口味牌，也不重复播放新订单动效。
+		create_order(saved.product, 0.0, true)
+		var order: Dictionary = orders.back()
+		order.id = int(saved.id)
+		order.time_left = clampf(float(saved.time_left), 0.0, order_duration)
+		update_order_display(order)
+	update_next_order_notice()
+
+
+func create_order(practice_product := "", entry_delay := 0.0, restoring := false) -> void:
 	if orders.size() >= capacity: return
 	if practice_product.is_empty():
 		if order_id >= order_limit():
@@ -190,7 +223,7 @@ func create_order(practice_product := "", entry_delay := 0.0) -> void:
 		label.text = "—"
 		order.track.hide()
 		add_order_tag(face, "练习单", false)
-	else:
+	elif not restoring:
 		animate_arrival(face, order_id == 1, entry_delay)
 
 

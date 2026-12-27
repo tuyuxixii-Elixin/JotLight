@@ -75,11 +75,8 @@ func set_handle_highlight(value: bool):
 	queue_redraw()
 
 func workshop_door():
-	var turn := smoothstep(0.0,0.32,t)
-	var push := smoothstep(0.25,1.0,t)
-	var zoom := 1.0 + 0.16*push
-	var offset := HANDLE_PIVOT*(1.0-zoom)
-	backdrop(Entry,HANDLE_PIVOT,zoom)
+	var turn := smoothstep(0.0,0.20,t)*(1.0-smoothstep(0.21,0.36,t))
+	backdrop(Entry,HANDLE_PIVOT,1.0)
 	if t <= 0.0:
 		if handle_highlight: light(HANDLE_PIVOT-Vector2(30,0),84,Color("ffe0a54d"))
 		return
@@ -89,16 +86,10 @@ func workshop_door():
 	for point in lever:
 		original_uv.append(point/Entry.get_size())
 		plate_uv.append((point+Vector2(-17,54))/Entry.get_size())
-	draw_set_transform(offset,0.0,Vector2.ONE*zoom)
 	draw_polygon(lever,PackedColorArray([Color.WHITE]),plate_uv,Entry)
 	var angle := -0.32*turn
-	draw_set_transform(offset+(HANDLE_PIVOT-HANDLE_PIVOT.rotated(angle))*zoom,angle,Vector2.ONE*zoom)
+	draw_set_transform(HANDLE_PIVOT-HANDLE_PIVOT.rotated(angle),angle)
 	draw_polygon(lever,PackedColorArray([Color.WHITE]),original_uv,Entry)
-	draw_set_transform(offset,0.0,Vector2.ONE*zoom)
-	if push > 0.0:
-		var gap := 47.0*push
-		draw_colored_polygon(PackedVector2Array([Vector2(812,200),Vector2(812+gap,208),
-			Vector2(812+gap,617),Vector2(812,637)]),Color("0c1212"))
 	draw_set_transform(Vector2.ZERO)
 
 func light(pos: Vector2, radius: float, color: Color):

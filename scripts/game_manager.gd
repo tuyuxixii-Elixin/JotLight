@@ -16,6 +16,7 @@ const LEVEL_ENDS := [LEVEL_DURATION * 2.0, LEVEL_DURATION, 0.0]
 const LevelBriefing = preload("res://scripts/level_briefing.gd")
 const LevelTransition = preload("res://scripts/level_transition.gd")
 const WorkshopPractice = preload("res://scripts/workshop_practice.gd")
+const WorkshopSave = preload("res://scripts/workshop_save.gd")
 var time_left: float
 var current_phase: int = 0
 var game_finished: bool = false
@@ -105,6 +106,7 @@ func complete_practice() -> void:
 
 
 func setup_level(level: int) -> void:
+	var open_layout := current_phase < 2 and level >= 2
 	current_phase = level
 	level_delivered = 0
 	$"../DeliveryWindow".update_prompt()
@@ -112,7 +114,7 @@ func setup_level(level: int) -> void:
 	for machine in [$"../ChocolateMachine", $"../RedDateMachine"]:
 		machine.visible = current_phase >= 2
 		machine.process_mode = Node.PROCESS_MODE_INHERIT if machine.visible else Node.PROCESS_MODE_DISABLED
-	if current_phase == 2:
+	if open_layout:
 		$"../WorkshopFloor".open_advanced_layout()
 
 	phase_label.text = "第 %d / %d 关" % [current_phase, LEVEL_ENDS.size()]
@@ -182,8 +184,21 @@ func advance_level() -> void:
 	setup_level(current_phase + 1)
 	if current_phase == 3:
 		show_level_start()
-		return
+	else:
+		show_level_briefing()
+	run_state.unlock_chapter(current_phase)
 
+
+func menu_snapshot() -> Dictionary:
+	return WorkshopSave.capture(self)
+
+
+func restore_menu_snapshot(data: Dictionary) -> void:
+	WorkshopSave.restore(self, data)
+
+
+func show_level_briefing() -> void:
+	get_tree().paused = true
 	level_briefing = LevelBriefing.new()
 	level_briefing.duration = ceili(level_time_left())
 	level_briefing.order_seconds = int(order_manager.order_duration)
@@ -363,6 +378,7 @@ func skin_hud():
 	var hud := $"../HUD"
 	warning = UI.image(hud,"cortisol_warning",Rect2(0,0,1280,720),true)
 	var clock := $"../HUD/TimePanel"
+	clock.position.x = 1034 # 右上角留给常驻设置按钮
 	clock.color = Color.TRANSPARENT
 	UI.image(clock,"timer",Rect2(-7,-5,174,66),true)
 	UI.ink(time_label,Rect2(50,6,70,43),34,UI.DOT_MATRIX_FONT)

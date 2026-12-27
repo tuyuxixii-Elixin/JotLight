@@ -2,7 +2,6 @@ extends CanvasLayer
 
 const UI = preload("res://scripts/game_ui.gd")
 const Tutorial = preload("res://scripts/workshop_tutorial.gd")
-const KeyManual = preload("res://scripts/key_manual.gd")
 const FLOW_TITLES := ["取奶", "投料加工", "取成品", "交付"]
 const FLOW_STATIONS := ["进料口", "按订单找机器", "绿灯亮后", "交付窗口"]
 const FLOW_ICONS := ["milk_raw", "machine", "milk_plain", "icon_merit"]
@@ -25,6 +24,7 @@ var machines: Array[Node] = []
 var machine_note: Label
 var pickup_note: Label
 var page_tabs := ButtonGroup.new()
+var active_page := Page.ORDERS
 
 
 func _ready() -> void:
@@ -99,6 +99,7 @@ func _ready() -> void:
 	watch.pressed.connect(show_tutorial)
 	if not run_state.workshop_tutorial_seen:
 		show_tutorial()
+	run_state.unlock_chapter(1)
 
 
 func show_tutorial() -> void:
@@ -173,6 +174,7 @@ func make_page_tab(tab_name: String, title: String, page: Page) -> void:
 
 
 func show_page(page: Page) -> void:
+	active_page = page
 	orders_page.visible = page == Page.ORDERS
 	flow_page.visible = page == Page.FLOW
 	machine_page.visible = page == Page.MACHINES
@@ -325,6 +327,15 @@ func launch():
 
 
 func start_game(use_rhythm := false, with_practice := false) -> void:
+	prepare_workshop(use_rhythm)
+	if with_practice:
+		get_tree().paused = false
+		$"../GameManager".start_practice()
+	else:
+		$"../GameManager".show_level_start()
+
+
+func prepare_workshop(use_rhythm: bool) -> void:
 	var gauge = preload("res://scripts/rhythm_hud.gd").new()
 	gauge.name = "RhythmHUD"
 	gauge.player = $"../Player"
@@ -335,12 +346,22 @@ func start_game(use_rhythm := false, with_practice := false) -> void:
 		$"../OrderManager".enable_rhythm()
 		for machine in get_tree().get_nodes_in_group("machines"):
 			machine.enable_rhythm(gauge)
-	var manual := KeyManual.new()
-	manual.name = "KeyManual"
-	get_parent().add_child(manual)
-	if with_practice:
-		get_tree().paused = false
-		$"../GameManager".start_practice()
-	else:
-		$"../GameManager".show_level_start()
+	hide()
 	queue_free()
+
+
+func restore_manual(data: Dictionary) -> void:
+	rhythm = data.get("rhythm", rhythm)
+	refresh_mode()
+	var index := clampi(int(data.get("page", 0)), 0, Page.CONTROLS)
+	page_tabs.get_buttons()[index].set_pressed_no_signal(true)
+	show_page(index)
+	var tutorial = get_node_or_null("WorkshopTutorial")
+	if data.stage == "tutorial":
+		if tutorial == null:
+			show_tutorial()
+			tutorial = get_node("WorkshopTutorial")
+		tutorial.rhythm = rhythm
+		tutorial.show_page(clampi(int(data.get("tutorial_page", 0)), 0, tutorial.TABS.size() - 1))
+	elif tutorial != null:
+		tutorial.close()

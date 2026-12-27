@@ -280,18 +280,10 @@ func _on_overload() -> void:
 	overloaded = true
 	state_elapsed = 0.0
 
-
 	update_prompt()
 
 	# 机器过载增加皮质醇
 	$"../GameManager".change_cortisol(10)
-
-	await get_tree().create_timer(1.0, false).timeout
-
-	if not can_process() or not overloaded:
-		return
-
-	reset_machine()
 
 
 # 恢复空闲
@@ -305,7 +297,6 @@ func reset_machine() -> void:
 	overloaded = false
 	state_elapsed = 0.0
 
-
 	update_prompt()
 
 
@@ -315,11 +306,42 @@ func clear_batch() -> void:
 	reset_machine()
 
 
+func batch_snapshot() -> Dictionary:
+	return {
+		"state": state_index(), "elapsed": state_elapsed,
+		"remaining": $PickupTimer.time_left if is_finished else $ProcessTimer.time_left,
+		"steps": steps, "attempted": attempted, "charging": charging, "charge_start": charge_start,
+	}
+
+
+func restore_batch(data: Dictionary) -> void:
+	clear_batch()
+	var state := int(data.get("state", 0))
+	state_elapsed = float(data.get("elapsed", 0.0))
+	overloaded = state == 3
+	is_finished = state == 2
+	has_milk = state in [1, 2]
+	if has_milk:
+		steps = clampi(int(data.get("steps", 0)), 0, 1 if method == DOUBLE else WHISK_COUNT - 1)
+		attempted = data.get("attempted", false)
+		charging = data.get("charging", false)
+		charge_start = float(data.get("charge_start", 0.0))
+		var timer: Timer = $PickupTimer if is_finished else $ProcessTimer
+		# 仅这批剩余时间缩短，保留进度条分母与下一批的原始用时。
+		var duration := timer.wait_time
+		timer.start(clampf(float(data.get("remaining", duration)), 0.001, duration))
+		timer.wait_time = duration
+	update_prompt()
+
+
 # 两段进度都读取实际计时器，避免文字倒计时和过载判定不同步。
 func _process(delta: float) -> void:
-	if facing_art and (has_milk or overloaded):
+	# 过载复位使用同一个可存储的状态时钟，读档后不会再加一次皮质醇。
+	if overloaded or (facing_art and has_milk):
 		state_elapsed += delta
 		$MachineVisual.queue_redraw()
+		if overloaded and state_elapsed >= 1.0:
+			reset_machine()
 	if not has_milk:
 		if not overloaded and prompt.visible != (player_near and player.held_item == "原奶"):
 			update_prompt()
