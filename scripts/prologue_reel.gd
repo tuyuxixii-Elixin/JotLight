@@ -1,5 +1,6 @@
 extends Control
 # 依次为时长、画面、说话者、字幕。切镜只由一个时钟驱动。
+const MORNING_SECOND_LINE := 8.25
 const INTRO := [
 	[5.8,"paper","林默","59.00。还是 59.00。"],
 	[4.8,"friend","阿泽","林默，别对着灯看单子了，你眼底都青了。"],
@@ -9,7 +10,7 @@ const INTRO := [
 	[6.6,"promise","阿泽","……我去参加那个终审了。\n不管什么结果，天亮前回来告诉你。"],
 	[3.1,"gone","",""],
 	[4.6,"dawn","牧场广播","丰饶牧场定级月，第七日。\n请各棚编号保持静默，按时提交本日产出。"],
-	[3.9,"sun","牧场广播","评定达标并通过终审者，将录入《卓越培养计划》。"],
+	[3.9,"sun","牧场广播","评定达标并通过终审者，将录入《卓越培养名录》。"],
 	[2.0,"empty","林默","……阿泽？"]
 ]
 const WARNING := "编号 059，本日定级若仍未满 60.00 分，将列入复检队列。\n通往终审区的门禁已锁定，请先前往流水线工作间。"
@@ -18,7 +19,7 @@ const EXIT := [
 	[3.3,"passage","林默","头顶有光在扫……别停。"],
 	[3.5,"gate","",""],
 	[4.0,"hand","林默","要是能到 85，就能进终审——就能去找阿泽。"],
-	[3.8,"entry","山羊评委广播","059，今日定级分三轮。每轮开工前，听清新增守则。"],
+	[3.8,"entry","山羊评委广播","059，今日定级已经开始。请依次完成三轮生产考核。"],
 	[2.8,"watch","林默","……85 分，我真的能做到吗？"],
 	[4.3,"answer","山羊评委广播","定级与培养计划，是两个流程。\n059，请专注于眼前的订单。"],
 	[2.6,"note","林默","……我知道了。"]
@@ -75,11 +76,8 @@ func set_handle_highlight(value: bool):
 	queue_redraw()
 
 func workshop_door():
-	var turn := smoothstep(0.0,0.32,t)
-	var push := smoothstep(0.25,1.0,t)
-	var zoom := 1.0 + 0.16*push
-	var offset := HANDLE_PIVOT*(1.0-zoom)
-	backdrop(Entry,HANDLE_PIVOT,zoom)
+	var turn := smoothstep(0.0,0.20,t)*(1.0-smoothstep(0.21,0.36,t))
+	backdrop(Entry,HANDLE_PIVOT,1.0)
 	if t <= 0.0:
 		if handle_highlight: light(HANDLE_PIVOT-Vector2(30,0),84,Color("ffe0a54d"))
 		return
@@ -89,16 +87,10 @@ func workshop_door():
 	for point in lever:
 		original_uv.append(point/Entry.get_size())
 		plate_uv.append((point+Vector2(-17,54))/Entry.get_size())
-	draw_set_transform(offset,0.0,Vector2.ONE*zoom)
 	draw_polygon(lever,PackedColorArray([Color.WHITE]),plate_uv,Entry)
 	var angle := -0.32*turn
-	draw_set_transform(offset+(HANDLE_PIVOT-HANDLE_PIVOT.rotated(angle))*zoom,angle,Vector2.ONE*zoom)
+	draw_set_transform(HANDLE_PIVOT-HANDLE_PIVOT.rotated(angle),angle)
 	draw_polygon(lever,PackedColorArray([Color.WHITE]),original_uv,Entry)
-	draw_set_transform(offset,0.0,Vector2.ONE*zoom)
-	if push > 0.0:
-		var gap := 47.0*push
-		draw_colored_polygon(PackedVector2Array([Vector2(812,200),Vector2(812+gap,208),
-			Vector2(812+gap,617),Vector2(812,637)]),Color("0c1212"))
 	draw_set_transform(Vector2.ZERO)
 
 func light(pos: Vector2, radius: float, color: Color):

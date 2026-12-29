@@ -30,7 +30,10 @@ func _ready() -> void:
 	words.add_theme_constant_override("line_spacing",3)
 
 
-func set_speaker(speaker_name: String) -> void:
+func set_speaker(speaker_name: String, on_right := false) -> void:
+	var tag_x := size.x - 190.0 if on_right else 32.0
+	nameplate.position.x = tag_x
+	speaker.position.x = tag_x
 	speaker.text = speaker_name
 	nameplate.texture = BROADCAST_TAG if "广播" in speaker_name else LINMO_TAG
 	nameplate.visible = not speaker_name.is_empty()

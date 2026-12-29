@@ -1,5 +1,6 @@
 extends NavigationRegion2D
 const FLOOR := preload("res://assets/feishu/sc_workshop_floor.png")
+const LevelArt = preload("res://scripts/workshop_level_art.gd")
 const MAT_PENALTY_LIMIT := 3
 const ADVANCED_MACHINE_HEIGHT := 150.0
 
@@ -16,6 +17,8 @@ var mat_penalties := 0
 var on_mat := false
 var on_tile := false
 var note_time := 0.0
+var floor_texture: Texture2D = FLOOR
+var art_level := 1
 @onready var bench: TextureRect = $"../Island/IslandVisual"
 @onready var milk_source: Area2D = $"../MilkSource"
 @onready var delivery: Area2D = $"../DeliveryWindow"
@@ -51,6 +54,19 @@ func open_advanced_layout() -> void:
 	rebuild_navigation(true)
 	# 换关时垫子可能出现在脚下，离开后重新踩入才算一次。
 	on_mat = warning_mat.has_point(player.global_position)
+
+
+func apply_level_art(level: int) -> void:
+	if art_level == level:
+		return
+	floor_texture = LevelArt.texture_for(level, "floor")
+	bench.texture = LevelArt.prop_texture(level, "ports", LevelArt.PORTS_FRAME)
+	bench.material = null
+	$"../RestPad".set_mat_texture(LevelArt.prop_texture(level, "rest_mat", LevelArt.REST_FRAME))
+	for station: String in LevelArt.MIXERS:
+		LevelArt.apply_machine(get_node("../" + station), level, LevelArt.MIXERS[station])
+	art_level = level
+	queue_redraw()
 
 
 func rebuild_navigation(keep_player_clear := false) -> void:
@@ -148,19 +164,24 @@ func spill(at: Vector2) -> void:
 	fade.tween_callback(puddle.queue_free)
 
 
+func draw_floor_region(target: Rect2, source: Rect2, tint := Color.WHITE) -> void:
+	var scale := floor_texture.get_size() / FLOOR.get_size()
+	draw_texture_rect_region(floor_texture, target, Rect2(source.position * scale, source.size * scale), tint)
+
+
 func _draw() -> void:
 	draw_rect(Rect2(-1280,-720,3840,2160),Color("112328"))
 	# 将墙脚收至 HUD 下沿，保留分隔墙底部缺口和原有行走路线。
-	draw_texture_rect_region(FLOOR,Rect2(0,0,1280,78),Rect2(0,0,1280,170))
-	draw_texture_rect_region(FLOOR,Rect2(0,78,1280,447),Rect2(0,170,1280,355))
-	draw_texture_rect_region(FLOOR,Rect2(0,525,1280,195),Rect2(0,525,1280,195))
+	draw_floor_region(Rect2(0,0,1280,78),Rect2(0,0,1280,170))
+	draw_floor_region(Rect2(0,78,1280,447),Rect2(0,170,1280,355))
+	draw_floor_region(Rect2(0,525,1280,195),Rect2(0,525,1280,195))
 	# 覆住无交互的绿色砖，保证松动砖只有一处。
 	for x in [445,1015,769]:
 		var y := 241 if x == 445 else (307 if x == 1015 else 450)
 		var h := 67 if y < 450 else 75
-		draw_texture_rect_region(FLOOR,Rect2(x-1,78+(y-170)*447.0/355,84,h*447.0/355),Rect2(x-82,y,84,h))
-	draw_texture_rect_region(FLOOR, Rect2(125, 250, 80, 88), Rect2(125, 377, 80, 70))
-	draw_texture_rect_region(FLOOR,Rect2(364,524,81,76),Rect2(446,524,81,76))
+		draw_floor_region(Rect2(x-1,78+(y-170)*447.0/355,84,h*447.0/355),Rect2(x-82,y,84,h))
+	draw_floor_region(Rect2(125, 250, 80, 88), Rect2(125, 377, 80, 70))
+	draw_floor_region(Rect2(364,524,81,76),Rect2(446,524,81,76))
 	if mat_active():
 		draw_rect(warning_mat,Color("276143"))
 		draw_rect(warning_mat.grow(-4),Color("a2c987"),false,2)
@@ -169,7 +190,7 @@ func _draw() -> void:
 			draw_line(pt,pt+Vector2(0,48),Color("57895e"),5)
 	else:
 		return
-	draw_texture_rect_region(FLOOR,loose_tile,Rect2(365,525,80,75),Color("bcffc3"))
+	draw_floor_region(loose_tile,Rect2(365,525,80,75),Color("bcffc3"))
 	draw_rect(loose_tile,Color("203e33"),false,2)
 	draw_line(loose_tile.position+Vector2(5,3),loose_tile.position+Vector2(54,3),Color("8fa483"),2)
 	if tile_steps >= 2:

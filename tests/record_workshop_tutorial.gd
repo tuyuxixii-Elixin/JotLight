@@ -198,7 +198,7 @@ func record() -> void:
 	assert(game.cortisol == maxi(0, before_rest - 15))
 	Input.action_release("rest")
 	await seconds(0.8)
-	explain("开始你的第一单", ["E"], "练习时跟随金线，正式考核看订单找机器。点右上角按键手册可暂停。")
+	explain("开始你的第一单", ["E"], "练习时跟随金线，正式考核看订单找机器。点右上角齿轮可暂停。")
 	await seconds(2.5)
 	print("WORKSHOP TUTORIAL RECORDING PASS")
 	quit()

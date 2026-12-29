@@ -16,6 +16,9 @@ const LEVEL_ENDS := [LEVEL_DURATION * 2.0, LEVEL_DURATION, 0.0]
 const LevelBriefing = preload("res://scripts/level_briefing.gd")
 const LevelTransition = preload("res://scripts/level_transition.gd")
 const WorkshopPractice = preload("res://scripts/workshop_practice.gd")
+const WorkshopSave = preload("res://scripts/workshop_save.gd")
+const WorkshopSounds = preload("res://scripts/workshop_sounds.gd")
+var workshop_sounds := WorkshopSounds.new()
 var time_left: float
 var current_phase: int = 0
 var game_finished: bool = false
@@ -49,6 +52,8 @@ var triggered_levels: Array[int] = []
 
 @onready var score_label = $"../HUD/ScoreLabel"
 func _ready() -> void:
+	add_child(workshop_sounds)
+	$"../Player".item_discarded.connect(func(_item: String): workshop_sounds.play_effect("spill"))
 	time_left = total_time
 	skin_hud()
 	run_state.tile_clue = false
@@ -105,6 +110,7 @@ func complete_practice() -> void:
 
 
 func setup_level(level: int) -> void:
+	var open_layout := current_phase < 2 and level >= 2
 	current_phase = level
 	level_delivered = 0
 	$"../DeliveryWindow".update_prompt()
@@ -112,8 +118,10 @@ func setup_level(level: int) -> void:
 	for machine in [$"../ChocolateMachine", $"../RedDateMachine"]:
 		machine.visible = current_phase >= 2
 		machine.process_mode = Node.PROCESS_MODE_INHERIT if machine.visible else Node.PROCESS_MODE_DISABLED
-	if current_phase == 2:
+	if open_layout:
 		$"../WorkshopFloor".open_advanced_layout()
+	if level >= 2:
+		$"../WorkshopFloor".apply_level_art(level)
 
 	phase_label.text = "第 %d / %d 关" % [current_phase, LEVEL_ENDS.size()]
 	order_manager.configure_phase(current_phase)
@@ -149,18 +157,20 @@ func begin_level() -> void:
 	print("进入第%d关" % current_phase)
 
 
-func end_level() -> void:
+func end_level(play_result_voice := true) -> void:
 	if not phase_running:
 		return
 	phase_running = false
+	workshop_sounds.stop_all()
 	get_tree().paused = true
 	order_manager.clear_orders()
 	reset_production()
-	$"../HUD/PhaseBroadcast".hide()
+	$"../HUD/PhaseBroadcast".end_broadcast()
 	level_transition = LevelTransition.new()
 	level_transition.name = "LevelResult"
 	level_transition.level = current_phase
 	level_transition.is_result = true
+	level_transition.play_stage_notice = play_result_voice and current_phase == 1
 	level_transition.score = score
 	level_transition.completed_orders = level_delivered
 	level_transition.failed_orders = order_manager.level_failed
@@ -169,6 +179,7 @@ func end_level() -> void:
 
 
 func close_level_transition() -> void:
+	level_transition.stop_result_voice()
 	level_transition.hide()
 	level_transition.queue_free()
 	level_transition = null
@@ -182,8 +193,21 @@ func advance_level() -> void:
 	setup_level(current_phase + 1)
 	if current_phase == 3:
 		show_level_start()
-		return
+	else:
+		show_level_briefing()
+	run_state.unlock_chapter(current_phase)
 
+
+func menu_snapshot() -> Dictionary:
+	return WorkshopSave.capture(self)
+
+
+func restore_menu_snapshot(data: Dictionary) -> void:
+	WorkshopSave.restore(self, data)
+
+
+func show_level_briefing() -> void:
+	get_tree().paused = true
 	level_briefing = LevelBriefing.new()
 	level_briefing.duration = ceili(level_time_left())
 	level_briefing.order_seconds = int(order_manager.order_duration)
@@ -239,6 +263,8 @@ func finish_game() -> void:
 
 	game_finished = true
 	phase_running = false
+	workshop_sounds.stop_all()
+	$"../HUD/PhaseBroadcast".end_broadcast()
 	order_manager.clear_orders()
 	get_tree().paused = false
 	run_state.record_result(score, cortisol)
@@ -320,6 +346,8 @@ func reward_delivery() -> void:
 	level_delivered += 1
 	score += 3
 	update_score()
+	if phase_running and current_phase == 1 and level_delivered == 1:
+		$"../HUD/PhaseBroadcast".first_delivery()
 
 
 # 皮质醇超标扣分
@@ -363,6 +391,7 @@ func skin_hud():
 	var hud := $"../HUD"
 	warning = UI.image(hud,"cortisol_warning",Rect2(0,0,1280,720),true)
 	var clock := $"../HUD/TimePanel"
+	clock.position.x = 1034 # 右上角留给常驻设置按钮
 	clock.color = Color.TRANSPARENT
 	UI.image(clock,"timer",Rect2(-7,-5,174,66),true)
 	UI.ink(time_label,Rect2(50,6,70,43),34,UI.DOT_MATRIX_FONT)

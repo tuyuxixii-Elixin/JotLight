@@ -19,14 +19,25 @@ func check():
 	room.toggle_pause()
 	var seen := {}
 	var duration := 0.0
-	while room.phase == "intro" and duration < 50:
+	var intro_target := 45.5 + maxf(0.0, room.voice.duration_for("morning") - 8.5)
+	while room.phase == "intro" and duration < intro_target + 1.5:
 		if room.reel.shot == "gone" and not seen.has("gone"):
 			assert(room.sound.tracks.door_departure.playing)
+		if room.reel.shot == "dawn" and not seen.has("dawn") and room.voice.duration_for("morning") > 0.0:
+			assert(room.voice.active_id == "morning" and room.voice.playing)
+			room.toggle_pause()
+			room.state.menu.open()
+			assert(paused and room.voice.stream_paused)
+			room.state.menu.dismiss()
+			await process_frame
+			assert(not paused and room.paused_story and room.voice.stream_paused)
+			room.toggle_pause()
+			assert(not room.voice.stream_paused)
 		seen[room.reel.shot] = true
 		duration += root.get_process_delta_time()
 		await process_frame
 	assert(seen.size() == room.INTRO.size())
-	assert(duration > 44 and duration < 47)
+	assert(absf(duration - intro_target) < 1.5)
 	intro_time = duration
 	assert(room.phase == "room" and not room.reel.visible)
 	assert(room.art.scale == Vector2.ONE and room.art.position == Vector2.ZERO)
@@ -47,12 +58,17 @@ func check():
 	assert(room.art.visible and not room.art.exploring)
 	seen.clear()
 	duration = 0
-	while room.phase == "exit" and duration < 35:
+	var exit_target := 27.3
+	exit_target += maxf(0.0, room.voice.duration_for("workroom_call") - 3.8)
+	exit_target += maxf(0.0, room.voice.duration_for("two_procedures") - 4.3)
+	while room.phase == "exit" and duration < exit_target + 1.5:
+		if room.reel.shot == "entry" and not seen.has("entry") and room.voice.duration_for("workroom_call") > 0.0:
+			assert(room.voice.active_id == "workroom_call" and room.voice.playing)
 		seen[room.reel.shot] = true
 		if room.reel.shot == "gate": assert(room.gate_caption.visible)
 		duration += root.get_process_delta_time()
 		await process_frame
-	assert(duration > 26 and duration < 30)
+	assert(absf(duration - exit_target) < 1.5)
 	assert(seen.size() == 8)
 	await create_timer(1.2).timeout
 	assert(current_scene == room and room.phase == "door_wait" and room.door_prompt.visible)

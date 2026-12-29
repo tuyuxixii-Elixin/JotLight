@@ -116,3 +116,13 @@ func finish() -> void:
 	$"../../HUD/FirstOrderGuide".hide()
 	$"../../FirstOrderRoute".hide()
 	game.complete_practice()
+
+
+func restore_step(data: Dictionary) -> void:
+	# 依次推进已完成的练习单，让打翻、冲刺等后续教学仍按原流程绑定。
+	for index in clampi(int(data.get("delivered", 0)), 0, products.size()):
+		delivered_order()
+	sprint_ready = data.get("sprint_ready", sprint_ready)
+	if step == Step.SPRINT and int(data.get("step", 0)) == Step.REST:
+		step = Step.REST
+		show_step(total_steps, "休息", "站上左侧棕垫，长按空格 5 秒")

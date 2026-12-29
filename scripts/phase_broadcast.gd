@@ -4,7 +4,18 @@ const UI = preload("res://scripts/game_ui.gd")
 @onready var manager = $"../../GameManager"
 
 const Cue = preload("res://scripts/cue.gd")
+const GoatVoice = preload("res://scripts/goat_voice.gd")
 const LINES := ["", "059，考核开始。请按订单生产。", "第二关考核开始。请按新订单生产。", "第三关考核开始。注意交付时限。"]
+const VOICE_LINES := {
+	"first_delivery": "做得不错，059。保持这个节奏。",
+	"level_two_opening": "请同时保证生产效率与产出鲜度。",
+	"machine_overload": "检测到过载异常，请提高操作效率。",
+}
+const ORDER_REMINDER := "还有订单未完成。"
+const FINAL_CAPTION_SECONDS := 2.3
+const FADE_IN_SECONDS := 0.2
+const FADE_OUT_SECONDS := 0.45
+const ORDER_CUE_MARGIN := 0.25
 var last_phase := 0
 var countdown := 0.0
 var warn_next := false
@@ -13,10 +24,14 @@ var rest_time := 0.0
 var fade: Tween
 var badge: TextureRect
 var bell := Cue.new()
+var voice := GoatVoice.new()
+var pending_voices: Array[String] = []
+var overload_reported := false
 
 
 func _ready() -> void:
 	add_child(bell)
+	add_child(voice)
 	# 占用右上方计时和冲刺栏下方的提示位。
 	position = Vector2(922,146)
 	size = Vector2(350,60)
@@ -45,44 +60,98 @@ func _process(delta: float) -> void:
 	if not manager.phase_running:
 		hide()
 		return
+	var has_orders: bool = not manager.order_manager.orders.is_empty()
+	if last_phase == 3 and visible and not has_orders and text.ends_with(ORDER_REMINDER):
+		clear_caption()
 	if rest_time > 0:
 		rest_time -= delta
 		return
 	if manager.current_phase != last_phase:
 		last_phase = manager.current_phase
 		announce(LINES[last_phase])
+		if last_phase == 2:
+			pending_voices.append("level_two_opening")
 		countdown = 8.0
 		warn_next = true
 	elif last_phase == 3:
 		countdown -= delta
 		if countdown <= 0:
 			var warning: bool = manager.cortisol >= 60 and warn_next
-			announce("检出活体杂味上升，请立刻校准。" if warning else "还有订单未完成。")
+			if warning:
+				announce("检出活体杂味上升，请立刻校准。")
+			elif has_orders and manager.level_time_left() >= FINAL_CAPTION_SECONDS + FADE_IN_SECONDS + FADE_OUT_SECONDS:
+				announce(ORDER_REMINDER)
 			warn_next = not warning
 			countdown = 3.0 + 5.0 * clampf(manager.level_time_left() / manager.LEVEL_DURATION,0,1)
+	if not pending_voices.is_empty():
+		play_pending_voice()
 
 
 func announce(line: String) -> void:
-	caption("山羊评委  /  广播\n" + line, "f8e8ff", 2.3 if last_phase == 3 else 4.0)
+	caption("山羊评委  /  广播\n" + line, "f8e8ff", FINAL_CAPTION_SECONDS if last_phase == 3 else 4.0)
+
+
+func first_delivery() -> void:
+	pending_voices.append("first_delivery")
+
+
+func first_overload() -> void:
+	if overload_reported:
+		return
+	overload_reported = true
+	pending_voices.append("machine_overload")
+
+
+func play_pending_voice() -> void:
+	if (fade and fade.is_running()) or voice.playing:
+		return
+	var id: String = pending_voices.front()
+	var duration := maxf(FINAL_CAPTION_SECONDS, voice.duration_for(id))
+	if manager.level_time_left() <= duration + ORDER_CUE_MARGIN:
+		pending_voices.pop_front()
+		return
+	var orders = manager.order_manager
+	# 只有当前提示铃已结束，且下一次派单前能播完时，才占用广播栏。
+	if orders.pending_arrival_cue or orders.arrival_cooldown > 0.0:
+		return
+	if orders.order_id < orders.order_limit() and orders.delay <= duration + ORDER_CUE_MARGIN:
+		return
+	pending_voices.pop_front()
+	voice.speak(id)
+	caption("山羊评委  /  广播\n" + VOICE_LINES[id], "f8e8ff", duration, 16)
+
+
+func end_broadcast() -> void:
+	pending_voices.clear()
+	voice.stop()
+	clear_caption()
+
+
+func clear_caption() -> void:
+	if fade:
+		fade.kill()
+	hide()
 
 
 func first_rest() -> void:
 	if rested or manager.game_finished or manager.practicing: return
 	rested = true
+	voice.stop()
 	bell.chime()
 	rest_time = 2.4
 	caption("……手没那么抖了。", "f1be84", 1.6)
 
 
-func caption(message: String, colour: String, duration: float) -> void:
+func caption(message: String, colour: String, duration: float, font_size := 19) -> void:
 	if fade: fade.kill()
 	badge.visible = message.begins_with("山羊评委")
 	text = message
+	add_theme_font_size_override("font_size", font_size)
 	add_theme_color_override("font_color",Color(colour))
 	show()
 	modulate.a = 0.0
 	fade = create_tween()
-	fade.tween_property(self, "modulate:a", 1.0, 0.2)
+	fade.tween_property(self, "modulate:a", 1.0, FADE_IN_SECONDS)
 	fade.tween_interval(duration)
-	fade.tween_property(self, "modulate:a", 0.0, 0.45)
+	fade.tween_property(self, "modulate:a", 0.0, FADE_OUT_SECONDS)
 	fade.tween_callback(hide)

@@ -59,6 +59,8 @@ func deliver_item() -> void:
 	# 无论交付正确与否，都收走牛奶
 	player.held_item = ""
 	hand_label.text = "手持：空"
+	if success:
+		game.workshop_sounds.play_effect("delivery")
 
 	if game.practicing:
 		if success:

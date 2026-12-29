@@ -169,13 +169,12 @@ func can_sprint() -> bool:
 
 
 func _input(event: InputEvent) -> void:
+	if game.run_state.menu_blocks_input(event):
+		return
 	if can_sprint() and event is InputEventKey and event.keycode == KEY_SHIFT and event.pressed and not event.echo and cooldown <= 0:
 		buffered = 0.3
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var manual = get_node_or_null("../KeyManual")
-		if manual != null and manual.blocks_walk(event.position):
-			return
 		var point: Vector2 = get_canvas_transform().affine_inverse() * event.position
 		if point.y >= 72 and Rect2(0,0,1280,720).has_point(point):
 			walk_to(point)

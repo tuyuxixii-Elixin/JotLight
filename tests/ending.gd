@@ -194,10 +194,9 @@ func check():
 	await create_timer(4.2).timeout
 	assert(end.stage == "echo")
 	await create_timer(5.65).timeout
-	assert(end.stage == "end")
-	assert(end.page.get_children().any(func(node): return node is Label and node.text == "已进入终审区"))
-	assert(not end.page.get_children().any(func(node): return node is Label and "85.00" in node.text))
-	await press(end.retry_button)
+	assert(end.stage == "gallery" and end.next_button.disabled)
+	assert(end.no031_button.visible and end.guarantee_button.visible)
+	end.retry_exam()
 	if not current_scene or is_instance_valid(gm): await scene_changed
 	assert(state.has_bell and state.has_wool and state.ate_fodder and state.cortisol == 0)
 	current_scene.get_node("StartScreen").start_game()

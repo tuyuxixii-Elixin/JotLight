@@ -221,7 +221,3 @@ func advance() -> void:
 		practice_requested.emit()
 	else:
 		show_page(page + 1)
-
-
-func _input(_event: InputEvent) -> void:
-	pass

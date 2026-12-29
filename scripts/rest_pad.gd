@@ -8,6 +8,7 @@ const UI = preload("res://scripts/game_ui.gd")
 @onready var prompt: Label = $Prompt
 
 const MATTRESS := preload("res://assets/cast/mattress.png")
+var mat_texture: Texture2D = MATTRESS
 var sign: TextureRect
 var player_near := false
 var completed := false
@@ -30,11 +31,16 @@ func _ready() -> void:
 	bar.value = 0
 
 
+func set_mat_texture(texture: Texture2D) -> void:
+	mat_texture = texture
+	$Mat.queue_redraw()
+
+
 func draw_rest_mat():
 	var mat: ColorRect = $Mat
 	# 床垫原图为竖向，旋转铺入原有休息区，碰撞范围保持不变。
 	mat.draw_set_transform(Vector2(100,60),-PI/2.0)
-	mat.draw_texture_rect(MATTRESS,Rect2(-58,-104,116,208),false)
+	mat.draw_texture_rect(mat_texture,Rect2(-58,-104,116,208),false)
 	mat.draw_set_transform(Vector2.ZERO)
 
 

@@ -18,10 +18,24 @@ var specimen := false
 var tile_clue := false
 var retry_mode := -1
 var workshop_tutorial_seen := false
+var menu
+var records
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	records = preload("res://scripts/progress_store.gd").new(self)
+	menu = preload("res://scripts/pause_menu.gd").new()
+	menu.name = "PauseMenu"
+	add_child(menu)
+
+
+func menu_blocks_input(event: InputEvent) -> bool:
+	return menu != null and menu.blocks_input(event)
+
+
+func unlock_chapter(index: int) -> void:
+	records.remember_chapter(index)
 
 
 func _input(event: InputEvent) -> void:
@@ -29,10 +43,15 @@ func _input(event: InputEvent) -> void:
 		return
 	if event.keycode != KEY_F11 and not (event.alt_pressed and event.keycode == KEY_ENTER):
 		return
+	toggle_fullscreen()
+	get_viewport().set_input_as_handled()
+
+
+func toggle_fullscreen() -> void:
 	var window := get_window()
 	var fullscreen := window.mode in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN]
 	window.mode = Window.MODE_WINDOWED if fullscreen else Window.MODE_FULLSCREEN
-	get_viewport().set_input_as_handled()
+	menu.display_changed(not fullscreen)
 
 
 func reset_run() -> void:

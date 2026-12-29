@@ -99,6 +99,14 @@ var charge_start := 0.0
 var steps := 0
 var rhythm_hud
 var state_elapsed := 0.0
+var level_art: Array[Texture2D] = []
+var level_art_regions: Array[Rect2] = []
+
+
+func set_level_art(frames: Array[Texture2D], regions: Array[Rect2]) -> void:
+	level_art = frames
+	level_art_regions = regions
+	$MachineVisual.queue_redraw()
 
 
 func enable_rhythm(hud):
@@ -143,6 +151,7 @@ func judge():
 	attempted = true
 	if hit:
 		$ProcessTimer.stop()
+		$"../GameManager".workshop_sounds.bottle_ready()
 		take_bottle()
 		rhythm_hud.flash("正好！  "+flavor+"牛奶已装好，去交付",true)
 	else:
@@ -269,6 +278,7 @@ func _on_processing_finished() -> void:
 	state_elapsed = 0.0
 
 	$PickupTimer.start()
+	$"../GameManager".workshop_sounds.bottle_ready()
 
 	update_prompt()
 
@@ -280,18 +290,14 @@ func _on_overload() -> void:
 	overloaded = true
 	state_elapsed = 0.0
 
-
 	update_prompt()
 
 	# 机器过载增加皮质醇
-	$"../GameManager".change_cortisol(10)
-
-	await get_tree().create_timer(1.0, false).timeout
-
-	if not can_process() or not overloaded:
-		return
-
-	reset_machine()
+	var game = $"../GameManager"
+	game.workshop_sounds.play_effect("alarm")
+	game.change_cortisol(10)
+	if game.phase_running and game.current_phase == 2:
+		$"../HUD/PhaseBroadcast".first_overload()
 
 
 # 恢复空闲
@@ -305,7 +311,6 @@ func reset_machine() -> void:
 	overloaded = false
 	state_elapsed = 0.0
 
-
 	update_prompt()
 
 
@@ -315,11 +320,42 @@ func clear_batch() -> void:
 	reset_machine()
 
 
+func batch_snapshot() -> Dictionary:
+	return {
+		"state": state_index(), "elapsed": state_elapsed,
+		"remaining": $PickupTimer.time_left if is_finished else $ProcessTimer.time_left,
+		"steps": steps, "attempted": attempted, "charging": charging, "charge_start": charge_start,
+	}
+
+
+func restore_batch(data: Dictionary) -> void:
+	clear_batch()
+	var state := int(data.get("state", 0))
+	state_elapsed = float(data.get("elapsed", 0.0))
+	overloaded = state == 3
+	is_finished = state == 2
+	has_milk = state in [1, 2]
+	if has_milk:
+		steps = clampi(int(data.get("steps", 0)), 0, 1 if method == DOUBLE else WHISK_COUNT - 1)
+		attempted = data.get("attempted", false)
+		charging = data.get("charging", false)
+		charge_start = float(data.get("charge_start", 0.0))
+		var timer: Timer = $PickupTimer if is_finished else $ProcessTimer
+		# 仅这批剩余时间缩短，保留进度条分母与下一批的原始用时。
+		var duration := timer.wait_time
+		timer.start(clampf(float(data.get("remaining", duration)), 0.001, duration))
+		timer.wait_time = duration
+	update_prompt()
+
+
 # 两段进度都读取实际计时器，避免文字倒计时和过载判定不同步。
 func _process(delta: float) -> void:
-	if facing_art and (has_milk or overloaded):
+	# 过载复位使用同一个可存储的状态时钟，读档后不会再加一次皮质醇。
+	if overloaded or (facing_art and has_milk):
 		state_elapsed += delta
 		$MachineVisual.queue_redraw()
+		if overloaded and state_elapsed >= 1.0:
+			reset_machine()
 	if not has_milk:
 		if not overloaded and prompt.visible != (player_near and player.held_item == "原奶"):
 			update_prompt()
@@ -369,6 +405,8 @@ func state_index() -> int:
 
 
 func active_texture() -> Texture2D:
+	if not level_art.is_empty():
+		return level_art[state_index()]
 	return facing_art if facing_art else MACHINE_ART[flavor][state_index()]
 
 
@@ -380,6 +418,8 @@ func machine_art_rect(texture: Texture2D) -> Rect2:
 
 
 func machine_art_source(texture: Texture2D) -> Rect2:
+	if not level_art_regions.is_empty():
+		return level_art_regions[state_index()]
 	if texture == facing_art:
 		return Rect2(Vector2.ZERO, texture.get_size())
 	var bounds: Rect2 = ART_BOUNDS[flavor]
@@ -399,7 +439,7 @@ func draw_status() -> void:
 	var art_scale := art.size.y / source.size.y
 	plate.draw_texture_rect(texture, Rect2(art.position - source.position * art_scale, texture.get_size() * art_scale), false)
 	var led := Color("ff6954") if overloaded else (Color("9ef882") if is_finished else (Color("ffca51") if has_milk else machine_color))
-	if facing_art:
+	if facing_art and level_art.is_empty():
 		MachineStateVisuals.draw_state(plate, art, facing_lamp_uv, state_index(), state_elapsed, facing_glass_uv)
 	if prompt.visible:
 		plate.draw_rect(status_box,Color("21170ee6"))

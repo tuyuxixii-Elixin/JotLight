@@ -7,6 +7,14 @@ const ENTRY := preload("res://assets/feishu/sc_entry.png")
 const CORRIDOR := preload("res://assets/feishu/sc_corridor.png")
 const GATE := preload("res://assets/feishu/gate_off.png")
 const CHAMBER := preload("res://assets/feishu/sc_archive.png")
+const GALLERY := preload("res://assets/ending/sc_gallery.png")
+const GALLERY_OPEN := preload("res://assets/ending/sc_gallery_open.png")
+const REVIEW := preload("res://assets/ending/sc_review.png")
+const EXIT := preload("res://assets/ending/sc_exit.png")
+const REVIEW_ARCHIVE := preload("res://assets/ending/sc_specimen.png")
+const AZE := preload("res://assets/cast/aze_shadow.png")
+const LINMO := preload("res://assets/cast/linmo.png")
+const AZE_CROP := Rect2(274, 0, 556, 1514)
 var armed := false
 const SCREEN := Rect2(0,0,1280,720)
 var mode := ""
@@ -15,6 +23,8 @@ var opening := 0.0
 var bell := Vector2.ZERO
 var sensor := Vector2.ZERO
 var time := 0.0
+var refusal_step := 0
+var review_archive := false
 
 
 func _process(delta):
@@ -44,8 +54,13 @@ func _draw():
 		"title","archive":
 			if mode == "archive":
 				rect(0,0,1280,720,"0a1214")
-				# 原图底部旧字幕与 S6 归档号冲突，正文由 ending.gd 提供。
-				draw_texture_rect(ARCHIVE,Rect2(196,-12,1435,820),false)
+				if review_archive:
+					draw_texture_rect(REVIEW_ARCHIVE, Rect2(245, 0, 1280, 720), false)
+					draw_texture_rect(LINMO, Rect2(784, 182, 212, 312), false)
+					draw_rect(Rect2(698, 150, 365, 348), Color("9bcad41e"))
+				else:
+					# 原图底部旧字幕与 S6 归档号冲突，正文由 ending.gd 提供。
+					draw_texture_rect(ARCHIVE,Rect2(196,-12,1435,820),false)
 			else:
 				draw_texture_rect(ENTRY,SCREEN,false)
 				rect(0,0,1280,720,"07181e75")
@@ -79,9 +94,31 @@ func _draw():
 			draw_gate()
 		"black":
 			draw_rect(SCREEN,Color.BLACK)
+		"gallery", "gallery_clue":
+			draw_gallery(false)
+		"review_intro", "review", "review_answer", "review_prompt", "review_choice", "review_confirm", "archive_notice":
+			draw_texture_rect(REVIEW, SCREEN, false)
+		"refusal":
+			match refusal_step:
+				0: draw_texture_rect(REVIEW, SCREEN, false)
+				1: draw_texture_rect(REVIEW, SCREEN, false)
+				2: draw_gallery(true)
+		"rescued":
+			draw_texture_rect(EXIT, SCREEN, false)
 		"failure","end":
 			draw_texture_rect(CORRIDOR,SCREEN,false)
 			rect(0,0,1280,720,"031014ed")
+
+
+func draw_gallery(open: bool) -> void:
+	draw_texture_rect(GALLERY_OPEN if open else GALLERY, SCREEN, false)
+	if open:
+		return
+	draw_texture_rect_region(AZE, Rect2(1006, 157, 129, 351), AZE_CROP, Color("698981"))
+	draw_rect(Rect2(961, 162, 247, 338), Color("aee2f21b"))
+	for i in 3:
+		var offset := float(i) * 8.0
+		draw_line(Vector2(1175 + offset, 169), Vector2(1050 + offset, 474), Color("e6fbef19"), 2.0, true)
 
 
 func draw_gate():
