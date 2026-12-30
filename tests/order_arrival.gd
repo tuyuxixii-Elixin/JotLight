@@ -22,6 +22,7 @@ func check() -> void:
 	current_scene.get_node("StartScreen").start_game()
 	var game = current_scene.get_node("GameManager")
 	var queue = current_scene.get_node("OrderManager")
+	assert(queue.arrival_cue.stream.resource_path.ends_with("13_order_in.wav"))
 	for stage in [1, 2, 3]:
 		if stage == 1:
 			Flow.begin(game)

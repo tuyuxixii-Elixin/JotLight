@@ -60,7 +60,7 @@ func check() -> void:
 	await reload_ending()
 	assert(run.estimated_score == 70 and run.cortisol == 10 and run.has_bell)
 	assert(current_scene.dial.text == "59.00")
-	current_scene._process(1.0)
+	current_scene._process(current_scene.rating_hold())
 	current_scene.enable_lamp()
 	current_scene.strip.sweep(Vector2(10, 40), Vector2(80, 40))
 	var mask: Dictionary = current_scene.strip.marks.duplicate()
@@ -85,7 +85,7 @@ func check() -> void:
 	current_scene._process(2.0)
 	await reload_ending()
 	assert("复检" in current_scene.caption.text)
-	current_scene._process(3.2)
+	current_scene._process(current_scene.recall_hold() + 0.1)
 	current_scene._process(3.5)
 	current_scene.dragging = true
 	current_scene.art.bell = Vector2(512, 100)
@@ -135,5 +135,11 @@ func check() -> void:
 	current_scene.title_button.pressed.emit()
 	assert(current_scene.stage == "title" and run.records.location() == "title")
 	assert(run.records.snapshot().is_empty())
+	run.soundtrack.stop()
+	unload_current_scene()
+	var until := Time.get_ticks_msec() + 220
+	while Time.get_ticks_msec() < until:
+		OS.delay_msec(10)
+		await process_frame
 	print("ENDING SAVE PASS: UV marks, lamp, timed dialogue, gate, scores, archive, failure, title")
 	quit()

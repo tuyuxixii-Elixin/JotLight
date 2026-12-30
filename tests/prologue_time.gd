@@ -58,9 +58,9 @@ func check():
 	assert(room.art.visible and not room.art.exploring)
 	seen.clear()
 	duration = 0
-	var exit_target := 27.3
-	exit_target += maxf(0.0, room.voice.duration_for("workroom_call") - 3.8)
-	exit_target += maxf(0.0, room.voice.duration_for("two_procedures") - 4.3)
+	var exit_target := 0.0
+	for line in room.EXIT:
+		exit_target += room.story_line_duration(line)
 	while room.phase == "exit" and duration < exit_target + 1.5:
 		if room.reel.shot == "entry" and not seen.has("entry") and room.voice.duration_for("workroom_call") > 0.0:
 			assert(room.voice.active_id == "workroom_call" and room.voice.playing)

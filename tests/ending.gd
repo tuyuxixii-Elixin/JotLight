@@ -156,7 +156,7 @@ func check():
 	assert(end.stage == "final" and not current_scene.get_node("HUD/OrderContainer").visible)
 	assert(not current_scene.get_node("Player").can_process())
 	assert(end.dial.text == "59.00")
-	await create_timer(2.2).timeout
+	await create_timer(end.rating_hold() + 0.1).timeout
 	assert(end.stage == "papers" and not end.strip.visible)
 	await press(end.lamp)
 	var origin: Vector2 = end.strip.position + Vector2(12,45)
@@ -179,7 +179,7 @@ func check():
 	assert("自动校准已启用" in calibration_text and "复检" in calibration_text and "±" not in calibration_text)
 	await press(end.next_button)
 	assert(state.has_bell and end.stage == "bell" and "铃铛" in end.caption.text)
-	await create_timer(5.3).timeout
+	await create_timer(2.1 + end.recall_hold()).timeout
 	assert(end.stage == "gate")
 	await mouse(end.BELL,"down")
 	await mouse(Vector2(455,370),"move")
@@ -227,6 +227,8 @@ func check():
 	assert(current_scene.stage == "pass")
 	current_scene.cue.stop()
 	current_scene.cue.stream = null
+	state.soundtrack.stop()
+	unload_current_scene()
 	# 固定帧率测试跑得比音频线程快，给已停止的播放器留出释放时间。
 	var until := Time.get_ticks_msec() + 220
 	while Time.get_ticks_msec() < until:

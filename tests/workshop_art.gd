@@ -11,13 +11,13 @@ func _initialize() -> void:
 	check.call_deferred()
 
 
-func capture(level: int) -> void:
+func capture(name: String) -> void:
 	if output.is_empty():
 		return
 	await RenderingServer.frame_post_draw
 	var frame := root.get_texture().get_image()
 	assert(frame.get_size() == Vector2i(1280, 720))
-	assert(frame.save_png(output.path_join("workshop-round-%d.png" % level)) == OK)
+	assert(frame.save_png(output.path_join(name + ".png")) == OK)
 
 
 func check_art(level: int) -> void:
@@ -63,17 +63,29 @@ func check() -> void:
 	assert(room.get_node("PlainMachine").level_art.is_empty())
 	room.get_node("StartScreen").start_game()
 	Flow.begin(game)
+	assert(state.soundtrack.track == "line_1")
 	for level in [2, 3]:
-		Flow.advance(game)
+		if level == 3 and not output.is_empty():
+			game.score = 63
+			game.time_left = game.LEVEL_ENDS[1]
+			game.end_level()
+			assert(state.soundtrack.track.is_empty())
+			assert(game.level_transition.result_voice.active_id == "linmo_13")
+			await capture("workshop-result-linmo")
+			Flow.close_result_and_prepare(game)
+		else:
+			Flow.advance(game)
 		check_art(level)
+		assert(state.soundtrack.track == "line_%d" % level)
 		room.get_node("BananaMachine").restore_batch({"state": 1, "remaining": 2.0})
 		room.get_node("EggMachine").restore_batch({"state": 2, "remaining": 4.0})
 		room.get_node("ChocolateMachine").restore_batch({"state": 3})
-		await capture(level)
+		await capture("workshop-round-%d" % level)
 	var save: Dictionary = state.records.snapshot()
 	await state.records.travel(save)
 	room = current_scene
 	assert(room.get_node("GameManager").current_phase == 3)
+	assert(state.soundtrack.track == "line_3")
 	assert(room.get_node("BananaMachine").active_texture().resource_path.ends_with("round_3/banana_processing.png"))
 	check_art(3)
 	print("WORKSHOP ART PASS: each round, four machine states, workstation targets and saved round art")

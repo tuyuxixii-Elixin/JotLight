@@ -33,6 +33,8 @@ static func check_result(game) -> void:
 	assert(game.level_transition.completed_orders == game.level_delivered)
 	assert(not game.game_finished and game.ending == null)
 	var result = game.level_transition
+	assert(not result.confirmation_card.has_node("ResultThought"))
+	assert(result.confirmation_card.get_parent().get_node("LinmoDialogue").speaker_name == "林默")
 	if game.current_phase < 3:
 		assert(result.score == game.score and result.next_button.text == "进入第 %d 关" % (game.current_phase + 1))
 		var lines: Array[String] = []
