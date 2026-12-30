@@ -10,10 +10,10 @@ config_version=5
 
 [application]
 
-config/name="JotLight059-B"
+config/name="优畜评优手册 · 联调版"
 run/main_scene="res://scenes/title.tscn"
 config/use_custom_user_dir=true
-config/custom_user_dir_name="JotLight059-B-GoatBroadcast"
+config/custom_user_dir_name="JotLight059-Review-1231"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 config/icon="res://icon.svg"
 
@@ -30,6 +30,7 @@ window/stretch/mode="canvas_items"
 
 [gui]
 
+theme/custom_font="res://assets/fonts/shiver.tres"
 common/auto_focus_strategy=1
 
 [input]
