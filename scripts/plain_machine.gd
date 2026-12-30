@@ -143,14 +143,17 @@ func judge():
 		if steps == 1 and meter() <= PRESS_ZONES[0].y: return
 		hit = in_zone()
 		if hit and steps == 0:
+			$"../GameManager".workshop_sounds.action("09_hit", -15.0)
 			steps = 1
 			return
 	else:
 		hit = in_zone()
 	charging = false
 	attempted = true
+	$"../GameManager".workshop_sounds.action("09_hit" if hit else "09_miss", -15.0)
 	if hit:
 		$ProcessTimer.stop()
+		$"../GameManager".workshop_sounds.action("08_stop")
 		$"../GameManager".workshop_sounds.bottle_ready()
 		take_bottle()
 		rhythm_hud.flash("正好！  "+flavor+"牛奶已装好，去交付",true)
@@ -255,6 +258,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		player.held_item = ""
 		hand_label.text = "手持：空"
 		$ProcessTimer.start()
+		$"../GameManager".workshop_sounds.action("08_insert")
 		if method == HOLD:
 			charging = true
 			charge_start = process_time
@@ -278,6 +282,7 @@ func _on_processing_finished() -> void:
 	state_elapsed = 0.0
 
 	$PickupTimer.start()
+	$"../GameManager".workshop_sounds.action("08_stop")
 	$"../GameManager".workshop_sounds.bottle_ready()
 
 	update_prompt()
@@ -355,6 +360,7 @@ func _process(delta: float) -> void:
 		state_elapsed += delta
 		$MachineVisual.queue_redraw()
 		if overloaded and state_elapsed >= 1.0:
+			$"../GameManager".workshop_sounds.action("10_reset")
 			reset_machine()
 	if not has_milk:
 		if not overloaded and prompt.visible != (player_near and player.held_item == "原奶"):

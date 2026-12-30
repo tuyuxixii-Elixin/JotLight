@@ -10,6 +10,8 @@ const VOICE_LINES := {
 	"first_delivery": "做得不错，059。保持这个节奏。",
 	"level_two_opening": "请同时保证生产效率与产出鲜度。",
 	"machine_overload": "检测到过载异常，请提高操作效率。",
+	"orders_pending": "还有订单未完成。",
+	"keep_producing": "请保持连续、稳定、纯净的产出。",
 }
 const ORDER_REMINDER := "还有订单未完成。"
 const FINAL_CAPTION_SECONDS := 2.3
@@ -68,19 +70,21 @@ func _process(delta: float) -> void:
 		return
 	if manager.current_phase != last_phase:
 		last_phase = manager.current_phase
-		announce(LINES[last_phase])
-		if last_phase == 2:
-			pending_voices.append("level_two_opening")
+		match last_phase:
+			2: pending_voices.append("level_two_opening")
+			3: pending_voices.append("keep_producing")
+			_: announce(LINES[last_phase])
 		countdown = 8.0
 		warn_next = true
 	elif last_phase == 3:
 		countdown -= delta
-		if countdown <= 0:
+		if countdown <= 0 and not voice.playing:
 			var warning: bool = manager.cortisol >= 60 and warn_next
 			if warning:
 				announce("检出活体杂味上升，请立刻校准。")
 			elif has_orders and manager.level_time_left() >= FINAL_CAPTION_SECONDS + FADE_IN_SECONDS + FADE_OUT_SECONDS:
-				announce(ORDER_REMINDER)
+				if "orders_pending" not in pending_voices:
+					pending_voices.append("orders_pending")
 			warn_next = not warning
 			countdown = 3.0 + 5.0 * clampf(manager.level_time_left() / manager.LEVEL_DURATION,0,1)
 	if not pending_voices.is_empty():
@@ -106,6 +110,9 @@ func play_pending_voice() -> void:
 	if (fade and fade.is_running()) or voice.playing:
 		return
 	var id: String = pending_voices.front()
+	if id == "orders_pending" and manager.order_manager.orders.is_empty():
+		pending_voices.pop_front()
+		return
 	var duration := maxf(FINAL_CAPTION_SECONDS, voice.duration_for(id))
 	if manager.level_time_left() <= duration + ORDER_CUE_MARGIN:
 		pending_voices.pop_front()
@@ -136,8 +143,9 @@ func clear_caption() -> void:
 func first_rest() -> void:
 	if rested or manager.game_finished or manager.practicing: return
 	rested = true
-	voice.stop()
 	bell.chime()
+	if voice.playing:
+		return
 	rest_time = 2.4
 	caption("……手没那么抖了。", "f1be84", 1.6)
 

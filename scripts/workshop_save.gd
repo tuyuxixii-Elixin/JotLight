@@ -118,6 +118,7 @@ static func restore(game, data: Dictionary) -> void:
 		"running":
 			game.phase_running = true
 			game.get_tree().paused = false
+			game.start_round_music(game.LEVEL_DURATION - game.level_time_left())
 		"practice":
 			game.start_practice()
 			game.practice_overlay.restore_step(data.get("practice", {}))

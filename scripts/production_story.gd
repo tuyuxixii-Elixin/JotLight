@@ -32,3 +32,15 @@ static func result_thought(level: int, score: int, opening_score: int) -> String
 	if score >= 55:
 		return "只差一点……我究竟还要做多少？"
 	return "怎么还是没到 60……我已经尽力了。"
+
+
+static func thought_voice(level: int, score: int, opening_score: int) -> String:
+	if level == 1 and score < STAY_THRESHOLD:
+		return "linmo_08" if score > opening_score else "linmo_09"
+	if level != 2 or score >= EXCELLENCE_THRESHOLD:
+		return ""
+	if score >= STAY_THRESHOLD:
+		return "linmo_13"
+	if score == STAY_THRESHOLD - 1:
+		return "linmo_12"
+	return "linmo_11" if score >= 55 else "linmo_10"

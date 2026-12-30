@@ -76,6 +76,13 @@ var drag_anchor := Vector2.ZERO
 const Reel = preload("res://scripts/prologue_reel.gd")
 const INTRO = Reel.INTRO
 const EXIT = Reel.EXIT
+const Audio = preload("res://scripts/game_audio.gd")
+const NARRATION := {
+	"paper": "linmo_02", "friend": "aze_27", "grass": "aze_28",
+	"anger": "linmo_03", "silence": "linmo_03", "promise": "aze_29",
+	"empty": "linmo_19", "passage": "linmo_05", "hand": "linmo_06",
+	"note": "linmo_07",
+}
 const Sound = preload("res://scripts/prologue_sound.gd")
 const GoatVoice = preload("res://scripts/goat_voice.gd")
 var sound := Sound.new()
@@ -271,6 +278,7 @@ func apply_story_audio_pause() -> void:
 	var pause_audio := paused_story or get_tree().paused
 	sound.pause_story(pause_audio)
 	voice.stream_paused = pause_audio
+	state.soundtrack.dialogue_paused = paused_story
 
 func narrate(play_cue := true, keep_morning_voice := false):
 	for b in spots: b.hide()
@@ -284,6 +292,12 @@ func narrate(play_cue := true, keep_morning_voice := false):
 	skip.visible = phase == "intro"
 	var line = (INTRO if phase == "intro" else EXIT)[index]
 	var id: String = line[1]
+	if phase == "intro" and index < 6:
+		state.soundtrack.start("memory", true, 1.0)
+	elif id == "gone":
+		state.soundtrack.stop(0.8)
+	elif id in ["dawn", "threshold"]:
+		state.soundtrack.stop()
 	clock = 0.0
 	reel.frame(id,clock,line[0],elapsed)
 	dialogue.set_speaker(line[2])
@@ -296,6 +310,9 @@ func narrate(play_cue := true, keep_morning_voice := false):
 	words.modulate.a = 0.0
 	if not play_cue: return
 	if not keep_morning_voice: voice.stop()
+	if NARRATION.has(id):
+		if not keep_morning_voice:
+			voice.speak(NARRATION[id], INTRO[3][0] if id == "silence" else 0.0)
 	match id:
 		"anger": sound.cue("breath",-21)
 		"gone":
@@ -322,6 +339,10 @@ func story_line_duration(line: Array) -> float:
 		"sun": return maxf(base, voice.duration_for("morning") - Reel.MORNING_SECOND_LINE)
 		"entry": return maxf(base, voice.duration_for("workroom_call"))
 		"answer": return maxf(base, voice.duration_for("two_procedures"))
+		"anger": return base
+		"silence": return maxf(base, voice.duration_for("linmo_03") - INTRO[3][0])
+	if NARRATION.has(line[1]):
+		return maxf(base, voice.duration_for(NARRATION[line[1]]))
 	return base
 
 func draw_story_frame(line: Array, duration: float) -> void:
@@ -365,7 +386,7 @@ func advance(automatic := false):
 	if leaving or phase not in ["intro","exit"]: return
 	var lines = INTRO if phase == "intro" else EXIT
 	if paused_story: toggle_pause()
-	var keep_morning_voice: bool = automatic and lines[index][1] == "dawn"
+	var keep_morning_voice: bool = automatic and lines[index][1] in ["dawn","anger"]
 	elapsed += lines[index][0]
 	index += 1
 	if index < lines.size():
@@ -408,6 +429,7 @@ func explore():
 	if paused_story: toggle_pause()
 	voice.stop()
 	phase = "room"
+	state.soundtrack.start("dorm", true, 1.2)
 	reel.hide()
 	art.show()
 	art.position = Vector2.ZERO
@@ -426,7 +448,9 @@ func explore():
 	for b in spots: b.show()
 	words.modulate.a = 1.0
 	dialogue.set_speaker("林默")
-	words.text = "天亮了。阿泽一夜没回……看看他落下了什么。"
+	words.text = "天亮了。阿泽一夜没回，草铺早凉了。他走得急，先在棚里四处找找看落了什么东西。"
+	if not state.records.loading:
+		voice.speak("linmo_04")
 	refresh()
 
 func setup_spot(b: Button, callback := Callable()):
@@ -576,6 +600,7 @@ func refresh():
 func toggle_lamp():
 	idle = 0.0
 	lamp_on = not lamp_on
+	Audio.effect(self, "04_uv_on" if lamp_on else "04_uv_off")
 	refresh()
 	if not page.is_empty():
 		update_light()
@@ -604,6 +629,18 @@ func update_light():
 func sheet(key, heading, content, footer = "", choice = ""):
 	idle = 0
 	var was_open := overlay.visible
+	var previous := page
+	if not state.records.loading:
+		match key:
+			"bed": Audio.effect(self, "02_straw")
+			"locker": Audio.effect(self, "03_cabinet")
+			"lamp": Audio.effect(self, "03_flashlight")
+			"lock_note": Audio.effect(self, "01_paper_take")
+			"back", "record_back": Audio.effect(self, "01_paper_flip")
+			"letter":
+				if previous == "back": Audio.effect(self, "01_paper_flip")
+			"record":
+				Audio.effect(self, "01_paper_flip" if previous == "record_back" else "01_paper_take")
 	page = key
 	if not was_open:
 		var focus := Vector2(640,360)
@@ -708,6 +745,7 @@ func locker():
 		maintenance_tag()
 	else:
 		sheet("locker","储物柜","柜子里有一支灯管带裂纹的旧手电筒。灯下还压着一张纸。","","拾取紫光灯")
+		Audio.effect(self, "03_search", -17.0)
 
 func maintenance_tag():
 	sheet("lock_note", "柜底的旧维修签", "三轮归位，按签上顺序来。\n\nⅠ　首轮归零。\nⅡ　数门上那张守则列了几条。\nⅢ　用紫光照箱侧，数漆下的刻痕。", "纸背沾着一层机油。")
@@ -745,15 +783,17 @@ func show_lock():
 func unlock():
 	if page != "crate" or state.has_bell: return
 	if not found.has("crate"):
+		Audio.effect(self, "05_locked")
 		hint.text = "对位线被漆盖住了。左边储物柜可能有能用的东西。"
 		return
 	if dial.combination() != CRATE_COMBINATION:
+		Audio.effect(self, "05_locked")
 		hint.text = "锁芯响了一声，又弹了回来。"
 		dial.focus_first()
 		return
 	state.has_bell = true
 	has_room_key = true
-	sound.cue("bell",-5)
+	Audio.effect(self, "05_unlock")
 	refresh()
 	sheet("opened","铁皮料箱    /    锁开了","麻绳已经磨白，铜锈斑驳的铃舌上刻着 AZE。\n箱角还放着一枚黄铜钥匙，挂牌写着「宿舍」。","获得旧铃铛、手抄记录和宿舍钥匙    皮质醇 +5","查看手抄记录")
 
@@ -775,6 +815,7 @@ func use_action():
 		"leave":
 			if not has_room_key or not art.ready_door: return
 			sound.cue("door_departure", -15)
+			Audio.effect(self, "05_unlock")
 			overlay.hide()
 			page = ""
 			if shot_tween: shot_tween.kill()

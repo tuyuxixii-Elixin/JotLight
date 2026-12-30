@@ -37,5 +37,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("interact"):
 		if player_near and player.held_item == "":
 			player.held_item = "原奶"
+			$"../GameManager".workshop_sounds.action("07_milk")
 			hand_label.text = "手持：原奶"
 			prompt.text = "已获取原奶"

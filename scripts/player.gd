@@ -69,6 +69,7 @@ func _physics_process(delta: float) -> void:
 	var x := Input.get_axis("move_left", "move_right")
 	var y := Input.get_axis("move_up", "move_down")
 	cooldown = maxf(0,cooldown-delta)
+	var was_sprinting := boost_left > 0.0
 	boost_left = maxf(0,boost_left-delta)
 	buffered = maxf(0,buffered-delta)
 	if can_sprint() and buffered > 0 and cooldown <= 0 and rest_timer.is_stopped() and (x != 0 or y != 0 or walking):
@@ -87,6 +88,12 @@ func _physics_process(delta: float) -> void:
 		else:
 			velocity = ((next - global_position) / delta).limit_length(pace)
 	move_and_slide()
+	var manager = get_node_or_null("../GameManager")
+	if manager:
+		var audio = manager.workshop_sounds
+		audio.footsteps(delta, get_real_velocity().length() > 8.0, boost_left > 0.0)
+		if was_sprinting and boost_left <= 0.0:
+			audio.action("11_breath", -18.0)
 	animate(delta * (1.4 if boost_left > 0 else 1.0),get_real_velocity())
 
 

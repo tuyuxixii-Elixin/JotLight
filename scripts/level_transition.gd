@@ -7,6 +7,9 @@ const UI = preload("res://scripts/game_ui.gd")
 const GoatVoice = preload("res://scripts/goat_voice.gd")
 const Cue = preload("res://scripts/cue.gd")
 const ProductionStory = preload("res://scripts/production_story.gd")
+const EndingDialogue = preload("res://scripts/ending_dialogue.gd")
+const Audio = preload("res://scripts/game_audio.gd")
+const RESULT_CLIPS := ["", "stage_two_notice", "stage_two_result", "production_end"]
 const COUNTDOWN_SECONDS := 3
 const GREEN := Color("204a3b")
 const RED := Color("933323")
@@ -32,6 +35,8 @@ var countdown_number: Label
 var countdown_cue: Cue
 var accepted := false
 var result_voice: GoatVoice
+var spoken_note := false
+var notice_started := false
 
 
 func _ready() -> void:
@@ -93,7 +98,7 @@ func show_confirmation() -> void:
 		1:
 			line_of_text("三台机器与 Q 打翻练习已完成" if practice_completed else "按订单口味选择对应的机器。", 335, 31, 19)
 			line_of_text("绿灯亮后，6 秒内按 E 取走成品。", 366, 31, 19)
-			story_line("OpeningThought", "林默　" + ProductionStory.OPENING_THOUGHT, 397, 38, 17)
+			show_linmo(ProductionStory.OPENING_THOUGHT)
 		2:
 			line_of_text("新机器、冲刺与休息练习已完成" if practice_completed else "巧克力机和红枣机已开放。", 349, 31, 19)
 			line_of_text("移动时按 Shift 冲刺，避开绿垫。", 382, 31, 19)
@@ -106,7 +111,7 @@ func show_confirmation() -> void:
 
 func show_result() -> void:
 	var opening_score: int = get_node("/root/RunState").START_SCORE
-	var thought := "林默　" + ProductionStory.result_thought(level, score, opening_score)
+	show_linmo(ProductionStory.result_thought(level, score, opening_score))
 	if level < 3:
 		line_of_text("第 %d 关结束" % level, 147, 43, 29, GREEN)
 		UI.image(confirmation_card, "icon_merit", Rect2(214, 191, 60, 60))
@@ -114,8 +119,7 @@ func show_result() -> void:
 		line_of_text(str(score), 286, 59, 53)
 		if level == 2:
 			story_line("PhaseRecord", ProductionStory.SECOND_ROUND_RECORD, 345, 29, 16, GREEN)
-			story_line("AzeNote", ProductionStory.AZE_NOTE, 434, 32, 17, GREEN)
-		story_line("ResultThought", thought, 374, 60, 18)
+			story_line("AzeNote", ProductionStory.AZE_NOTE, 403, 32, 17, GREEN)
 		next_button = action_button("NextLevel", "进入第 %d 关" % (level + 1), accept_result)
 	else:
 		line_of_text("第 %d 关   ·   交付记录" % level, 151, 42, 24, GREEN)
@@ -123,17 +127,46 @@ func show_result() -> void:
 		line_of_text("本日考核结束", 265, 62, 35)
 		line_of_text("本关完成 %d 单" % completed_orders, 332, 54, 36, GREEN)
 		line_of_text("本关超时 %d 单" % failed_orders, 385, 33, 20)
-		story_line("ResultThought", thought, 423, 50, 18)
 		next_button = action_button("NextLevel", "查看本日定级", accept_result)
 	var notice_title := line_of_text("山羊广播", 545, 18, 15, GREEN)
 	var notice := story_line("ResultNotice", ProductionStory.RESULT_NOTICES[level], 563, 62, 17, GREEN)
 	# 右下纸面有原画蹄印，广播只占印章左边。
 	notice_title.size.x = 286
 	notice.size.x = 286
-	if level == 1 and play_stage_notice:
+	if play_stage_notice:
+		Audio.effect(self, "01_paper_flip")
 		result_voice = GoatVoice.new()
 		add_child(result_voice)
-		result_voice.speak("stage_two_notice")
+		result_voice.finished.connect(advance_result_dialogue)
+		var linmo := ProductionStory.thought_voice(level, score, opening_score)
+		if result_voice.speak(linmo) <= 0.0:
+			advance_result_dialogue()
+
+
+func show_linmo(words: String) -> void:
+	confirmation_card.scale = Vector2(0.77, 0.77)
+	var dialogue := EndingDialogue.new("林默", words)
+	dialogue.name = "LinmoDialogue"
+	var shade := confirmation_card.get_parent()
+	var previous := shade.get_node_or_null("LinmoDialogue")
+	if previous:
+		shade.remove_child(previous)
+		previous.queue_free()
+	else:
+		confirmation_card.position += Vector2(229, 0)
+	shade.add_child(dialogue)
+
+
+func advance_result_dialogue() -> void:
+	if notice_started:
+		return
+	if level == 2 and not spoken_note:
+		spoken_note = true
+		show_linmo("阿泽说，别信他们说的达标……")
+		if result_voice.speak("linmo_14") > 0.0:
+			return
+	notice_started = true
+	result_voice.speak(RESULT_CLIPS[level])
 
 
 func accept_result() -> void:
@@ -155,6 +188,9 @@ func start_countdown() -> void:
 	accepted = true
 	begin_button.disabled = true
 	confirmation_card.hide()
+	var dialogue := confirmation_card.get_parent().get_node_or_null("LinmoDialogue")
+	if dialogue:
+		dialogue.hide()
 	countdown_card = UI.image(confirmation_card.get_parent(), "label", Rect2(0, 0, 510, 118))
 	countdown_card.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
 	countdown_number = Label.new()

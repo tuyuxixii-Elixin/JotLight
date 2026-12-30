@@ -10,6 +10,7 @@ const Cue = preload("res://scripts/cue.gd")
 const GoatVoice = preload("res://scripts/goat_voice.gd")
 const Story = preload("res://scripts/ending_story.gd")
 const EndingDialogue = preload("res://scripts/ending_dialogue.gd")
+const Audio = preload("res://scripts/game_audio.gd")
 const GOLD := "efd095"
 const PAPER := "ede3c9"
 const INK := "342e28"
@@ -44,6 +45,8 @@ var dial: Label
 var caption: Label
 var dialogue: DialogueView
 var story_dialogue: EndingDialogue
+var restoring_audio := false
+var archive_music: Tween
 var archive_status: Label
 var lamp: Button
 var strip
@@ -81,6 +84,7 @@ func _ready():
 	add_child(cue)
 	add_child(voice)
 	voice.finished.connect(refresh_gallery_dialogue)
+	voice.finished.connect(continue_paper_dialogue)
 	add_child(late_ambience)
 	late_ambience.volume_db = -26
 	var backdrop := ColorRect.new()
@@ -124,6 +128,7 @@ func menu_snapshot() -> Dictionary:
 
 
 func restore_menu_snapshot(data: Dictionary) -> void:
+	restoring_audio = true
 	delivered = int(data.get("delivered", 0))
 	failed = int(data.get("failed", 0))
 	rhythm_mode = bool(data.get("rhythm", true))
@@ -178,9 +183,13 @@ func restore_menu_snapshot(data: Dictionary) -> void:
 		_: show_title()
 	elapsed = maxf(0.0, float(data.get("elapsed", 0.0)))
 	art.time = maxf(0.0, float(data.get("art_time", 0.0)))
-	if stage in ["archive", "gallery"] and data.get("voice") is Dictionary:
+	if data.get("voice") is Dictionary:
 		voice.restore_playback(data.voice)
 		refresh_gallery_dialogue()
+	if stage in ["gallery", "gallery_clue", "review_intro", "review", "review_answer", "review_prompt"] and (
+			"cabinet" in gallery_read or (stage == "gallery_clue" and gallery_clue == "cabinet")):
+		state.soundtrack.start("review", true, 0.4)
+	restoring_audio = false
 	# 立即定位动画、字幕和门缝，不额外推进时钟或重播转场音效。
 	_process(0.0)
 
@@ -223,6 +232,10 @@ func center_stage():
 
 
 func set_stage(key: String):
+	if archive_music:
+		archive_music.kill()
+	if key not in ["title", "gallery", "gallery_clue", "review_intro", "review", "review_answer", "review_prompt", "review_choice"]:
+		state.soundtrack.stop()
 	voice.stop()
 	if key in ["gallery", "gallery_clue", "review_intro", "review", "review_answer", "review_prompt", "review_choice", "review_confirm", "archive_notice"]:
 		play_late_ambience(REVIEW_HUM)
@@ -300,6 +313,8 @@ func button(content: String, rect: Rect2, action: Callable, primary := false) ->
 
 func show_title(preview := false):
 	set_stage("title")
+	if not state.records.loading or scene_file_path == "res://scenes/title.tscn":
+		state.soundtrack.start("memory", true, 1.0)
 	restore_story_progress({})
 	var lead := TextureRect.new()
 	lead.name = "Linmo"
@@ -330,6 +345,8 @@ func summary(x: int,y: int,width: int):
 
 func show_final_rating():
 	set_stage("final")
+	if not restoring_audio:
+		voice.speak("new_059_5")
 	label("丰 饶 牧 场      /      本 日 定 级      ·      0 5 9", Rect2(240,121,800,55),21,GOLD)
 	label("最终定级", Rect2(480,190,320,39),22,"b4d2ca")
 	dial = label("%.2f" % float(state.FINAL_SCORE),Rect2(420,243,440,158),80,"ff947a")
@@ -344,11 +361,20 @@ const PAPER_COMPARISON := "阿泽记的每次都是 59.00。今天这张，连�
 
 func show_papers():
 	set_stage("papers")
+	if not restoring_audio:
+		Audio.effect(self, "01_paper_flip")
 	Props.put(page,"note_book_front",Rect2(329,50,295,402))
 	Props.put(page,"score_slip",Rect2(640,35,306,418))
 	label("阿泽的手抄记录",Rect2(329,457,295,30),20,GOLD)
 	label("今天的评分单",Rect2(640,457,306,30),20,GOLD)
 	caption = label(PAPER_COMPARISON,Rect2(104,500,1072,53),25,PAPER)
+	if not restoring_audio:
+		if state.estimated_score != state.FINAL_SCORE:
+			caption.text = "怎么会……刚才明明不是这个分数。"
+			voice.speak("linmo_15")
+		else:
+			caption.text = "又是 59.00……"
+			voice.speak("linmo_16")
 	lamp = button("紫光灯",Rect2(541,661,198,47),enable_lamp)
 	Props.put(page,"uvlamp",Rect2(461,660,64,48))
 	strip = Strip.new()
@@ -361,8 +387,24 @@ func show_papers():
 	page.add_child(strip)
 
 
+func continue_paper_dialogue() -> void:
+	if stage != "papers":
+		return
+	match voice.active_id:
+		"linmo_15":
+			caption.text = "又是 59.00……"
+			voice.speak("linmo_16")
+		"linmo_16":
+			caption.text = "连小数点后面两位都没动过？"
+			voice.speak("linmo_17")
+		"linmo_17":
+			caption.text = "按住鼠标左键，扫过下方的评分单纸角。" if strip.visible else PAPER_COMPARISON
+
+
 func enable_lamp():
 	strip.visible = not strip.visible
+	if not restoring_audio:
+		Audio.effect(self, "04_uv_on" if strip.visible else "04_uv_off")
 	strip.held = false
 	lamp.text = "收起紫光灯" if strip.visible else "紫光灯"
 	caption.text = "按住鼠标左键，扫过下方的评分单纸角。" if strip.visible else PAPER_COMPARISON
@@ -372,7 +414,9 @@ func reveal():
 	stage = "revealed"
 	lamp.hide()
 	label("自动校准已启用。\n未满 60.00 分者，优先纳入复检队列。",Rect2(0,0,428,86),21,"241933",HORIZONTAL_ALIGNMENT_CENTER,strip)
-	caption.text = "原来……机器能把我的分数改到六十分以下。"
+	caption.text = "原来不管我做多少，它都只会给我 59。它根本没想让我过 60。"
+	if not restoring_audio:
+		voice.speak("linmo_18")
 	next_button = button("收起评分单",Rect2(541,661,198,47),show_bell,true)
 
 
@@ -387,7 +431,17 @@ func show_recall():
 	stage = "recall"
 	elapsed = 0
 	dialogue.set_speaker("山羊广播")
-	caption.text = "编号 059，已列入复检队列。请前往复检室。"
+	caption.text = "编号 059，已列入复检队列。请于规定时间内前往复检室。"
+	if not restoring_audio:
+		voice.speak("new_059_6")
+
+
+func rating_hold() -> float:
+	return maxf(2.1, voice.duration_for("new_059_5") + 0.35)
+
+
+func recall_hold() -> float:
+	return maxf(3.1, voice.duration_for("new_059_6") + 0.2)
 
 
 func show_gate():
@@ -442,7 +496,8 @@ func unlock(play_sound := true):
 	art.bell = BELL
 	art.unlocked = true
 	if play_sound:
-		cue.chime()
+		Audio.effect(self, "12_access")
+		Audio.effect(self, "12_gate", -13.0)
 	caption.text = ""
 	dialogue.hide()
 
@@ -452,7 +507,7 @@ func show_echo(play_sound := true):
 	elapsed = 0
 	cue.volume_db = -8.0
 	if play_sound:
-		cue.chime()
+		Audio.effect(self, "12_bell", -14.0)
 	dialogue.show()
 	caption.text = "通道深处，传来一声一模一样的铃声。"
 
@@ -461,13 +516,13 @@ func _process(delta: float):
 	elapsed += delta
 	match stage:
 		"final":
-			if elapsed >= 2.1:
+			if elapsed >= rating_hold():
 				show_papers()
 		"bell":
 			if elapsed >= 1.9:
 				show_recall()
 		"recall":
-			if elapsed >= 3.1:
+			if elapsed >= recall_hold():
 				show_gate()
 		"gate":
 			art.armed = elapsed > 0.45 or dragging
@@ -485,7 +540,7 @@ func _process(delta: float):
 			if elapsed >= 2.6 and story_dialogue == null:
 				caption.text = "阿泽？"
 				dialogue.hide()
-				show_story_line("林默", caption.text)
+				show_story_line("林默", caption.text, "linmo_20" if delta > 0.0 else "")
 			if elapsed >= 4.5:
 				set_stage("black")
 				cue.volume_db = 0
@@ -541,8 +596,13 @@ func show_archive(play_broadcast := true, from_review := false):
 	if not from_review:
 		label("山羊广播　" + ARCHIVE_BROADCAST,Rect2(85,519,624,42),19,GOLD,HORIZONTAL_ALIGNMENT_LEFT)
 	end_buttons(85,579)
-	if play_broadcast and not from_review:
-		voice.speak("archive_complete")
+	if play_broadcast:
+		var delay := 0.5
+		if not from_review:
+			delay += voice.speak("archive_complete")
+		archive_music = create_tween()
+		archive_music.tween_interval(delay)
+		archive_music.tween_callback(func(): state.soundtrack.start("archive", false, 0.4))
 
 
 func show_end():
@@ -567,6 +627,7 @@ func retry_exam():
 		return
 	switching = true
 	voice.stop()
+	state.soundtrack.stop()
 	state.prepare_exam_retry()
 	state.retry_mode = int(rhythm_mode)
 	get_tree().change_scene_to_file("res://scenes/workroom.tscn")
@@ -580,6 +641,7 @@ func start_over():
 	get_tree().change_scene_to_file("res://scenes/prologue.tscn")
 
 func preview_story() -> void:
+	state.soundtrack.stop()
 	state.begin_exam(false, true, true)
 	state.record_result(73, 15)
 	show_gallery()
@@ -605,13 +667,15 @@ func story_label(text: String, rect: Rect2, font_size: int, color := PAPER) -> L
 	return body
 
 
-func show_story_line(speaker: String, words: String) -> void:
+func show_story_line(speaker: String, words: String, clip := "") -> void:
 	if story_dialogue:
 		page.remove_child(story_dialogue)
 		story_dialogue.queue_free()
 	story_dialogue = EndingDialogue.new(speaker, words)
 	page.add_child(story_dialogue)
 	page.move_child(story_dialogue, 1)
+	if not restoring_audio and not clip.is_empty():
+		voice.speak(clip)
 
 
 func story_continue(action: Callable, text := "继续") -> void:
@@ -673,6 +737,8 @@ func show_gallery_clue(key: String) -> void:
 	set_stage("gallery_clue")
 	gallery_clue = key
 	var clue: Array = Story.GALLERY_CLUES[key]
+	if key == "cabinet" and not restoring_audio:
+		state.soundtrack.start("review", true, 1.5)
 	late_panel(Rect2(65, 30, 805, 102))
 	story_label(clue[0], Rect2(92, 37, 739, 43), 27, GOLD)
 	story_label(clue[1], Rect2(92, 82, 739, 38), 20)
@@ -687,6 +753,8 @@ func close_gallery_clue() -> void:
 		gallery_read.append(gallery_clue)
 	gallery_clue = ""
 	show_gallery(false)
+	if not restoring_audio and gallery_read.size() == Story.GALLERY_CLUES.size():
+		voice.speak("recall_warning")
 
 
 func enter_review() -> void:
@@ -701,7 +769,7 @@ func show_review_intro() -> void:
 	story_label("复检室", Rect2(92, 37, 470, 43), 27, GOLD)
 	story_label("桶底　No.001—No.031 已标准化", Rect2(92, 82, 470, 38), 20)
 	var line: Array = Story.REVIEW_OPENING[review_intro_step]
-	show_story_line(line[0], line[1])
+	show_story_line(line[0], line[1], ["aze_30", "", "review_intro"][review_intro_step])
 	story_continue(advance_review_intro)
 
 
@@ -743,7 +811,8 @@ func show_review_answer() -> void:
 	late_panel(Rect2(65, 47, 780, 67))
 	story_label(question[0], Rect2(92, 53, 726, 55), 26, GOLD)
 	var speaker: String = question[1] if answer_step == 0 else "林默"
-	show_story_line(speaker, question[2 + answer_step])
+	var clip: String = ["review_score_answer", "review_archive_answer", "aze_31"][active_question] if answer_step == 0 else ""
+	show_story_line(speaker, question[2 + answer_step], clip)
 	story_continue(advance_answer)
 
 
@@ -765,12 +834,13 @@ func advance_answer() -> void:
 
 func show_review_prompt() -> void:
 	set_stage("review_prompt")
-	show_story_line("山羊广播", Story.REVIEW_PROMPT)
+	show_story_line("山羊广播", Story.REVIEW_PROMPT, "review_choice")
 	story_continue(show_review_choice)
 
 
 func show_review_choice() -> void:
 	set_stage("review_choice")
+	state.soundtrack.stop(1.0)
 	show_story_line("林默", "可是……那样的我，还是我吗？")
 	confirm_button = button("确认复检", Rect2(655, 496, 251, 46), request_review_confirmation)
 	reject_button = button("拒绝复检", Rect2(930, 496, 251, 46), reject_review)
@@ -805,7 +875,7 @@ func confirm_review() -> void:
 
 func show_archive_notice() -> void:
 	set_stage("archive_notice")
-	show_story_line("山羊广播", "复检确认，标准化流程启动。")
+	show_story_line("山羊广播", "复检确认，标准化流程启动。", "review_confirm")
 	story_continue(finish_review_archive)
 
 
@@ -841,7 +911,7 @@ func show_refusal(step: int) -> void:
 			if refusal_reply:
 				show_story_line("林默", "我的奶只有59分。但就算是59分，我也配得上吃草。")
 			else:
-				show_story_line("山羊广播", Story.REFUSAL_ALERT)
+				show_story_line("山羊广播", Story.REFUSAL_ALERT, "review_refusal")
 		1:
 			var sheet := preload("res://assets/ending/art_watch_no001_sheet.png")
 			for index in [1, 2]:
@@ -865,7 +935,7 @@ func show_refusal(step: int) -> void:
 			if refusal_reply:
 				show_story_line("林默", "我们回去吧。")
 			else:
-				show_story_line("阿泽", "……林默？")
+				show_story_line("阿泽", "……林默？", "aze_32")
 	story_continue(advance_refusal)
 
 
@@ -884,6 +954,8 @@ func advance_refusal() -> void:
 
 func show_rescued() -> void:
 	set_stage("rescued")
+	if not restoring_audio:
+		state.soundtrack.start("dawn", false, 0.4)
 	late_panel(Rect2(332, 461, 616, 242))
 	label("晨光归途", Rect2(385, 479, 510, 49), 34, GOLD)
 	label("阿泽递来一把没盖章的草。林默咬了一口。", Rect2(366, 533, 548, 40), 20)

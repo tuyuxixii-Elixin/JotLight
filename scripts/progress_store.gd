@@ -153,6 +153,8 @@ func travel(record: Dictionary) -> void:
 		state.menu.notice("场景读取失败，请重新选择。")
 		return
 	state.menu.dismiss(false)
+	state.soundtrack.stop()
+	state.soundtrack.dialogue_paused = false
 	tree.paused = false
 	state.reset_run()
 	# 车间会根据序章物品初始化，宿舍则会在 ready 里重置状态。

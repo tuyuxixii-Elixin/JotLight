@@ -1,6 +1,7 @@
 extends Panel
 
 const UI = preload("res://scripts/game_ui.gd")
+const Audio = preload("res://scripts/game_audio.gd")
 var digits := [0, 0, 0]
 var windows: Array[Label] = []
 var wheels: Array[Button] = []
@@ -51,6 +52,7 @@ func wheel_input(event: InputEvent, index: int) -> void:
 		get_viewport().set_input_as_handled()
 
 func turn(index: int, step: int) -> void:
+	Audio.effect(self, "05_dial", -14.0)
 	digits[index] = posmod(digits[index] + step, 10)
 	var window := windows[index]
 	window.text = str(digits[index])

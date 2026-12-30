@@ -154,6 +154,7 @@ func begin_level() -> void:
 	phase_running = true
 	order_manager.fill_orders()
 	get_tree().paused = false
+	start_round_music()
 	print("进入第%d关" % current_phase)
 
 
@@ -161,6 +162,7 @@ func end_level(play_result_voice := true) -> void:
 	if not phase_running:
 		return
 	phase_running = false
+	run_state.soundtrack.stop(0.5)
 	workshop_sounds.stop_all()
 	get_tree().paused = true
 	order_manager.clear_orders()
@@ -170,7 +172,7 @@ func end_level(play_result_voice := true) -> void:
 	level_transition.name = "LevelResult"
 	level_transition.level = current_phase
 	level_transition.is_result = true
-	level_transition.play_stage_notice = play_result_voice and current_phase == 1
+	level_transition.play_stage_notice = play_result_voice
 	level_transition.score = score
 	level_transition.completed_orders = level_delivered
 	level_transition.failed_orders = order_manager.level_failed
@@ -251,6 +253,11 @@ func level_time_left() -> float:
 	return maxf(0.0, time_left - LEVEL_ENDS[maxi(0, current_phase - 1)])
 
 
+func start_round_music(offset := 0.0) -> void:
+	run_state.soundtrack.dialogue_paused = false
+	run_state.soundtrack.start("line_%d" % current_phase, true, 0.4, offset)
+
+
 func update_display() -> void:
 	var remaining := level_time_left()
 	time_label.text = "—" if practicing else str(ceili(remaining))
@@ -263,6 +270,7 @@ func finish_game() -> void:
 
 	game_finished = true
 	phase_running = false
+	run_state.soundtrack.stop()
 	workshop_sounds.stop_all()
 	$"../HUD/PhaseBroadcast".end_broadcast()
 	order_manager.clear_orders()

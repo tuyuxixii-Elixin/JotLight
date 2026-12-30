@@ -7,6 +7,13 @@ var clips: Dictionary[String, AudioStream] = {}
 
 func _ready() -> void:
 	volume_db = -8.0
+	add_to_group("story_voices")
+
+
+func _exit_tree() -> void:
+	stop()
+	stream = null
+	clips.clear()
 
 
 func duration_for(id: String) -> float:
@@ -40,6 +47,11 @@ func load_clip(id: String) -> AudioStream:
 	if not id.is_valid_identifier():
 		return null
 	if not clips.has(id):
-		var path := DIRECTORY + id + ".wav"
-		clips[id] = load(path) as AudioStream if ResourceLoader.exists(path, "AudioStream") else null
+		for extension in [".wav", ".mp3"]:
+			var path: String = DIRECTORY + id + extension
+			if ResourceLoader.exists(path, "AudioStream"):
+				clips[id] = load(path) as AudioStream
+				break
+		if not clips.has(id):
+			clips[id] = null
 	return clips[id]

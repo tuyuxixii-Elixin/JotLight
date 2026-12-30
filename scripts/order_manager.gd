@@ -1,6 +1,6 @@
 extends Node
 const UI = preload("res://scripts/game_ui.gd")
-const Cue = preload("res://scripts/cue.gd")
+const ORDER_ARRIVAL_SOUND := preload("res://assets/workshop/sfx/jotlight/13_order_in.wav")
 
 @onready var order_container: HBoxContainer = $"../HUD/OrderContainer"
 @onready var order_template: ColorRect = $"../HUD/OrderContainer/OrderPanel"
@@ -22,7 +22,7 @@ var orders: Array = []
 var order_id: int = 0
 var rhythm := false
 var delay := 0.0
-var arrival_cue := Cue.new()
+var arrival_cue := AudioStreamPlayer.new()
 var pending_arrival_cue := false
 var arrival_cooldown := 0.0
 var practice_order := false
@@ -38,6 +38,7 @@ var products: Array[String] = []
 
 func _ready() -> void:
 	order_template.hide()
+	arrival_cue.stream = ORDER_ARRIVAL_SOUND
 	arrival_cue.volume_db = -8.0
 	add_child(arrival_cue)
 	next_order_notice = Label.new()
@@ -59,10 +60,10 @@ func _process(delta: float) -> void:
 	arrival_cooldown = maxf(0.0, arrival_cooldown - delta)
 	if pending_arrival_cue and arrival_cooldown <= 0.0:
 		pending_arrival_cue = false
-		arrival_cooldown = 0.24
+		arrival_cooldown = ORDER_ARRIVAL_SOUND.get_length()
 		# 静音测试和离屏录制仍处理提示时序，不启动音频流。
 		if AudioServer.get_driver_name().to_lower() != "dummy":
-			arrival_cue.chime(1040.0, 0.22)
+			arrival_cue.play()
 
 
 # 换关时重置本关队列及派单顺序，最终结局仍可读取累计统计。

@@ -20,10 +20,12 @@ var retry_mode := -1
 var workshop_tutorial_seen := false
 var menu
 var records
+var soundtrack := preload("res://scripts/game_audio.gd").new()
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(soundtrack)
 	records = preload("res://scripts/progress_store.gd").new(self)
 	menu = preload("res://scripts/pause_menu.gd").new()
 	menu.name = "PauseMenu"
