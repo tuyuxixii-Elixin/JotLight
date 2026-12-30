@@ -138,11 +138,11 @@ theme_override_font_sizes/font_size = 22
 text = "手持：空"
 
 [node name="PlainMachine" parent="." unique_id=1239788110 instance=ExtResource("3_6bt61")]
-position = Vector2(640, 208)
+position = Vector2(640, 250)
 uniform_sign = true
 
 [node name="RedDateMachine" parent="." unique_id=1491181237 instance=ExtResource("3_6bt61")]
-position = Vector2(760, 200)
+position = Vector2(934, 274)
 art_offset = Vector2(0, 8)
 uniform_sign = true
 flavor = "红枣"
@@ -150,7 +150,7 @@ process_time = 5.6
 machine_color = Color(0.6627451, 0.33333334, 0.33333334, 1)
 
 [node name="ChocolateMachine" parent="." unique_id=800404878 instance=ExtResource("3_6bt61")]
-position = Vector2(438, 200)
+position = Vector2(462, 206)
 art_offset = Vector2(0, 8)
 uniform_sign = true
 flavor = "巧克力"
@@ -158,7 +158,7 @@ process_time = 5.0
 machine_color = Color(0.4745098, 0.33333334, 0.28235295, 1)
 
 [node name="BananaMachine" parent="." unique_id=54537605 instance=ExtResource("3_6bt61")]
-position = Vector2(1118, 375)
+position = Vector2(1100, 375)
 flavor = "香蕉"
 process_time = 3.8
 machine_side = "左侧"
