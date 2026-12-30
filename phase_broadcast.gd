@@ -1,0 +1,165 @@
+extends Label
+const UI = preload("res://scripts/game_ui.gd")
+
+@onready var manager = $"../../GameManager"
+
+const Cue = preload("res://scripts/cue.gd")
+const GoatVoice = preload("res://scripts/goat_voice.gd")
+const LINES := ["", "059，考核开始。请按订单生产。", "第二关考核开始。请按新订单生产。", "第三关考核开始。注意交付时限。"]
+const VOICE_LINES := {
+	"first_delivery": "做得不错，059。保持这个节奏。",
+	"level_two_opening": "请同时保证生产效率与产出鲜度。",
+	"machine_overload": "检测到过载异常，请提高操作效率。",
+	"orders_pending": "还有订单未完成。",
+	"keep_producing": "请保持连续、稳定、纯净的产出。",
+}
+const ORDER_REMINDER := "还有订单未完成。"
+const FINAL_CAPTION_SECONDS := 2.3
+const FADE_IN_SECONDS := 0.2
+const FADE_OUT_SECONDS := 0.45
+const ORDER_CUE_MARGIN := 0.25
+var last_phase := 0
+var countdown := 0.0
+var warn_next := false
+var rested := false
+var rest_time := 0.0
+var fade: Tween
+var badge: TextureRect
+var bell := Cue.new()
+var voice := GoatVoice.new()
+var pending_voices: Array[String] = []
+var overload_reported := false
+
+
+func _ready() -> void:
+	add_child(bell)
+	add_child(voice)
+	# 占用右上方计时和冲刺栏下方的提示位。
+	position = Vector2(922,146)
+	size = Vector2(350,60)
+	badge = UI.emblem(self,Rect2(10,9,40,40))
+
+	var panel := StyleBoxFlat.new()
+	panel.bg_color = Color("101b1af7")
+	panel.border_color = Color("c8a36b")
+	panel.set_border_width_all(1)
+	panel.border_width_left = 3
+	panel.set_corner_radius_all(5)
+	panel.content_margin_left = 55.0
+	panel.content_margin_right = 8.0
+	add_theme_stylebox_override("normal",panel)
+	horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	add_theme_font_size_override("font_size",19)
+	add_theme_constant_override("line_spacing",2)
+	clip_text = true
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	hide()
+
+
+func _process(delta: float) -> void:
+	if not manager.phase_running:
+		hide()
+		return
+	var has_orders: bool = not manager.order_manager.orders.is_empty()
+	if last_phase == 3 and visible and not has_orders and text.ends_with(ORDER_REMINDER):
+		clear_caption()
+	if rest_time > 0:
+		rest_time -= delta
+		return
+	if manager.current_phase != last_phase:
+		last_phase = manager.current_phase
+		match last_phase:
+			2: pending_voices.append("level_two_opening")
+			3: pending_voices.append("keep_producing")
+			_: announce(LINES[last_phase])
+		countdown = 8.0
+		warn_next = true
+	elif last_phase == 3:
+		countdown -= delta
+		if countdown <= 0 and not voice.playing:
+			var warning: bool = manager.cortisol >= 60 and warn_next
+			if warning:
+				announce("检出活体杂味上升，请立刻校准。")
+			elif has_orders and manager.level_time_left() >= FINAL_CAPTION_SECONDS + FADE_IN_SECONDS + FADE_OUT_SECONDS:
+				if "orders_pending" not in pending_voices:
+					pending_voices.append("orders_pending")
+			warn_next = not warning
+			countdown = 3.0 + 5.0 * clampf(manager.level_time_left() / manager.LEVEL_DURATION,0,1)
+	if not pending_voices.is_empty():
+		play_pending_voice()
+
+
+func announce(line: String) -> void:
+	caption("山羊评委  /  广播\n" + line, "f8e8ff", FINAL_CAPTION_SECONDS if last_phase == 3 else 4.0)
+
+
+func first_delivery() -> void:
+	pending_voices.append("first_delivery")
+
+
+func first_overload() -> void:
+	if overload_reported:
+		return
+	overload_reported = true
+	pending_voices.append("machine_overload")
+
+
+func play_pending_voice() -> void:
+	if (fade and fade.is_running()) or voice.playing:
+		return
+	var id: String = pending_voices.front()
+	if id == "orders_pending" and manager.order_manager.orders.is_empty():
+		pending_voices.pop_front()
+		return
+	var duration := maxf(FINAL_CAPTION_SECONDS, voice.duration_for(id))
+	if manager.level_time_left() <= duration + ORDER_CUE_MARGIN:
+		pending_voices.pop_front()
+		return
+	var orders = manager.order_manager
+	# 只有当前提示铃已结束，且下一次派单前能播完时，才占用广播栏。
+	if orders.pending_arrival_cue or orders.arrival_cooldown > 0.0:
+		return
+	if orders.order_id < orders.order_limit() and orders.delay <= duration + ORDER_CUE_MARGIN:
+		return
+	pending_voices.pop_front()
+	voice.speak(id)
+	caption("山羊评委  /  广播\n" + VOICE_LINES[id], "f8e8ff", duration, 16)
+
+
+func end_broadcast() -> void:
+	pending_voices.clear()
+	voice.stop()
+	clear_caption()
+
+
+func clear_caption() -> void:
+	if fade:
+		fade.kill()
+	hide()
+
+
+func first_rest() -> void:
+	if rested or manager.game_finished or manager.practicing: return
+	rested = true
+	bell.chime()
+	if voice.playing:
+		return
+	rest_time = 2.4
+	caption("……手没那么抖了。", "f1be84", 1.6)
+
+
+func caption(message: String, colour: String, duration: float, font_size := 19) -> void:
+	if fade: fade.kill()
+	badge.visible = message.begins_with("山羊评委")
+	text = message
+	add_theme_font_size_override("font_size", font_size)
+	add_theme_color_override("font_color",Color(colour))
+	show()
+	modulate.a = 0.0
+	fade = create_tween()
+	fade.tween_property(self, "modulate:a", 1.0, FADE_IN_SECONDS)
+	fade.tween_interval(duration)
+	fade.tween_property(self, "modulate:a", 0.0, FADE_OUT_SECONDS)
+	fade.tween_callback(hide)
