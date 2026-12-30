@@ -3,11 +3,7 @@ extends Node2D
 const GOLD := Color("ffdb79")
 const SHADOW := Color("36251cee")
 const DOT_SPACING := 23.0
-const CORNER_SIDES := [Vector2.UP + Vector2.LEFT, Vector2.UP + Vector2.RIGHT,
-	Vector2.DOWN + Vector2.RIGHT, Vector2.DOWN + Vector2.LEFT]
-
 @onready var player = $"../Player"
-@onready var floor_art = $"../WorkshopFloor"
 
 var path := PackedVector2Array()
 var distance_remaining := 0.0
@@ -27,40 +23,9 @@ func show_route(station: Node2D) -> void:
 	last_origin = origin
 	var goal := station.global_position
 	path = NavigationServer2D.map_get_path(map, origin, goal, true)
-	var mat: Rect2 = floor_art.warning_mat.grow(9.0)
-	if floor_art.mat_active() and not mat.has_point(origin) and not mat.has_point(goal) and path_crosses_rect(path, mat):
-		path = detour_around_mat(map, origin, goal, mat, path)
 	distance_remaining = path_length(path)
 	visible = not path.is_empty()
 	queue_redraw()
-
-
-func detour_around_mat(map: RID, origin: Vector2, goal: Vector2, mat: Rect2, fallback: PackedVector2Array) -> PackedVector2Array:
-	var corners := PackedVector2Array()
-	for side in CORNER_SIDES:
-		corners.append(mat.get_center() + side * (mat.size / 2.0 + Vector2(4, 4)))
-	var from_player: Array[PackedVector2Array] = []
-	var to_station: Array[PackedVector2Array] = []
-	for corner in corners:
-		from_player.append(NavigationServer2D.map_get_path(map, origin, corner, true))
-		to_station.append(NavigationServer2D.map_get_path(map, corner, goal, true))
-	var best := fallback
-	var shortest := INF
-	for first in corners.size():
-		for last in [first, posmod(first + 1, 4), posmod(first - 1, 4)]:
-			if from_player[first].is_empty() or to_station[last].is_empty():
-				continue
-			var candidate := from_player[first].duplicate()
-			if first != last:
-				candidate.append_array(NavigationServer2D.map_get_path(map, corners[first], corners[last], true))
-			candidate.append_array(to_station[last])
-			if candidate.size() < 2 or path_crosses_rect(candidate, mat):
-				continue
-			var length := path_length(candidate)
-			if length < shortest:
-				best = candidate
-				shortest = length
-	return best
 
 
 func path_length(points: PackedVector2Array) -> float:

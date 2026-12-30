@@ -1,8 +1,7 @@
 extends Control
 
-const POV = preload("res://scripts/pov.gd")
+const ActorStates = preload("res://scripts/actor_states.gd")
 const Props = preload("res://scripts/props.gd")
-const ARCHIVE := preload("res://assets/props/sc_specimen.png")
 const ENTRY := preload("res://assets/feishu/sc_entry.png")
 const CORRIDOR := preload("res://assets/feishu/sc_corridor.png")
 const GATE := preload("res://assets/feishu/gate_off.png")
@@ -12,19 +11,18 @@ const GALLERY_OPEN := preload("res://assets/ending/sc_gallery_open.png")
 const REVIEW := preload("res://assets/ending/sc_review.png")
 const EXIT := preload("res://assets/ending/sc_exit.png")
 const REVIEW_ARCHIVE := preload("res://assets/ending/sc_specimen.png")
-const AZE := preload("res://assets/cast/aze_shadow.png")
-const LINMO := preload("res://assets/cast/linmo.png")
-const AZE_CROP := Rect2(274, 0, 556, 1514)
 var armed := false
 const SCREEN := Rect2(0,0,1280,720)
 var mode := ""
 var unlocked := false
 var opening := 0.0
+var entry_progress := 0.0
+var reduce_flashes := false
 var bell := Vector2.ZERO
+var bell_home := Vector2.ZERO
 var sensor := Vector2.ZERO
 var time := 0.0
 var refusal_step := 0
-var review_archive := false
 
 
 func _process(delta):
@@ -54,13 +52,12 @@ func _draw():
 		"title","archive":
 			if mode == "archive":
 				rect(0,0,1280,720,"0a1214")
-				if review_archive:
-					draw_texture_rect(REVIEW_ARCHIVE, Rect2(245, 0, 1280, 720), false)
-					draw_texture_rect(LINMO, Rect2(784, 182, 212, 312), false)
-					draw_rect(Rect2(698, 150, 365, 348), Color("9bcad41e"))
-				else:
-					# 原图底部旧字幕与 S6 归档号冲突，正文由 ending.gd 提供。
-					draw_texture_rect(ARCHIVE,Rect2(196,-12,1435,820),false)
+				draw_texture_rect(REVIEW_ARCHIVE, Rect2(245, 0, 1280, 720), false)
+				var specimen := ActorStates.specimen("林默")
+				var width := 310.0 * specimen.get_size().aspect()
+				case_shadow(Vector2(885, 472))
+				draw_texture_rect(specimen, Rect2(885.0 - width / 2.0, 164, width, 310), false, Color("cbdfe1"))
+				glass(Rect2(698, 150, 365, 338))
 			else:
 				draw_texture_rect(ENTRY,SCREEN,false)
 				rect(0,0,1280,720,"07181e75")
@@ -72,31 +69,22 @@ func _draw():
 				draw_rect(Rect2(i*5,0,5,720),Color(0.025,0.061,0.072,0.97-0.94*smoothstep(87,159,i)))
 		"final":
 			draw_texture_rect(ENTRY,SCREEN,false)
-			rect(0,0,1280,720,"06171be0")
-			draw_texture_rect(DISPLAY,Rect2(450,218,380,209),false)
+			rect(0,0,1280,720,"06171bc9")
+			draw_texture_rect(DISPLAY,Rect2(197,173,470,258),false)
 		"papers":
 			draw_texture_rect(ENTRY,SCREEN,false)
 			rect(0,0,1280,720,"090d0cc2")
-			for i in 30:
-				draw_rect(Rect2(0,450+i*9,1280,9),Color(0.025,0.038,0.035,0.93*i/29.0))
 		"bell":
 			draw_texture_rect(CORRIDOR,SCREEN,false)
-			rect(0,0,1280,720,"030f159e")
-			# 让袖口延伸到字幕框后方，避免露出精灵图的裁切边。
-			draw_set_transform(Vector2(587,244),-0.44)
-			var hand := Rect2(-227,-43,329,329)
-			POV.paint(self,POV.Pose.OFFER,hand)
-			draw_set_transform(Vector2(587,244),sin(time*10)*0.16*exp(-time*2.3))
-			Props.paint(self,"bell",Rect2(-120,-151,240,260))
-			draw_set_transform(Vector2.ZERO)
-			rect(0,518,1280,202,"081518")
+			# 镜头留在林默和走廊，铃声由音效衔接下一镜的门禁。
+			rect(0,0,1280,720,"030f1578")
 		"gate":
 			draw_gate()
 		"black":
 			draw_rect(SCREEN,Color.BLACK)
 		"gallery", "gallery_clue":
 			draw_gallery(false)
-		"review_intro", "review", "review_answer", "review_prompt", "review_choice", "review_confirm", "archive_notice":
+		"review_bucket", "review_intro", "review", "review_answer", "review_prompt", "review_choice", "review_confirm", "archive_notice":
 			draw_texture_rect(REVIEW, SCREEN, false)
 		"refusal":
 			match refusal_step:
@@ -105,6 +93,14 @@ func _draw():
 				2: draw_gallery(true)
 		"rescued":
 			draw_texture_rect(EXIT, SCREEN, false)
+			# 让两人同框，半身从画面底部出画，中央保留日出和归途。
+			var lin := ActorStates.portrait("lin_hope")
+			var aze := ActorStates.portrait("aze_smile")
+			var left_width := 416.0 * lin.get_size().aspect()
+			var right_width := 461.0 * aze.get_size().aspect()
+			# 林默望向阿泽，反向构图时将编号留在画面外。
+			draw_texture_rect(lin, Rect2(2, 359, -left_width, 416), false, Color("fff2dc"))
+			draw_texture_rect(aze, Rect2(1280 - right_width, 263, right_width, 461), false, Color("fff2dc"))
 		"failure","end":
 			draw_texture_rect(CORRIDOR,SCREEN,false)
 			rect(0,0,1280,720,"031014ed")
@@ -112,17 +108,34 @@ func _draw():
 
 func draw_gallery(open: bool) -> void:
 	draw_texture_rect(GALLERY_OPEN if open else GALLERY, SCREEN, false)
-	if open:
-		return
-	draw_texture_rect_region(AZE, Rect2(1006, 157, 129, 351), AZE_CROP, Color("698981"))
-	draw_rect(Rect2(961, 162, 247, 338), Color("aee2f21b"))
-	for i in 3:
-		var offset := float(i) * 8.0
-		draw_line(Vector2(1175 + offset, 169), Vector2(1050 + offset, 474), Color("e6fbef19"), 2.0, true)
+	if has_node("AzeCabinet"):
+		case_shadow(Vector2(1064, 473))
+	if not open:
+		glass(Rect2(959, 171, 224, 299))
+
+
+func case_shadow(feet: Vector2) -> void:
+	draw_set_transform(feet, 0, Vector2(1, 0.15))
+	for i in 8:
+		draw_circle(Vector2.ZERO, 60 - 4 * i, Color("0c171824"))
+	draw_set_transform(Vector2.ZERO)
+
+
+func glass(bounds: Rect2) -> void:
+	draw_rect(bounds, Color("9bcad414"))
+	var from := bounds.position + Vector2(bounds.size.x * 0.41, 6)
+	var to := bounds.position + Vector2(7, bounds.size.y * 0.77)
+	draw_line(from, to, Color("d6edf920"), 13, true)
+	draw_line(from + Vector2(14, 0), to + Vector2(14, 0), Color("d6edf92c"), 3, true)
 
 
 func draw_gate():
 	# 三张图已含灯、铭牌和显示屏。锁舌退入左侧，门缝后露出标本间。
+	# 进入时对准门缝推进，在明亮通道内转入展厅。
+	if entry_progress > 0.0:
+		var scale_in := 1.0 + 1.8 * entry_progress
+		var focus := Vector2(537, 370).lerp(SCREEN.get_center(), entry_progress)
+		draw_set_transform(focus - Vector2(537, 370) * scale_in, 0, Vector2.ONE * scale_in)
 	draw_texture_rect(GREEN if unlocked else (LOCKED if armed else GATE),SCREEN,false)
 	if opening > 0:
 		var gap := 214.0 * opening
@@ -139,14 +152,20 @@ func draw_gate():
 		polygon([Vector2(646-gap*0.55,121),Vector2(646-gap*0.45,121),Vector2(x+gap*0.23,624),Vector2(x-gap*0.23,624)],Color(0.95,0.98,1,0.24*opening))
 	rect(0,0,1280,92,"081011ad")
 	rect(0,596,1280,124,"081213bc")
-	if unlocked: return
+	if unlocked:
+		draw_set_transform(Vector2.ZERO)
+		if entry_progress > 0.0:
+			if not reduce_flashes:
+				draw_rect(SCREEN, Color(0.74, 0.88, 0.96, 0.42 * sin(entry_progress * PI)))
+			draw_texture_rect(GALLERY, SCREEN, false, Color(1, 1, 1, smoothstep(0.32, 1.0, entry_progress)))
+		return
 	if armed:
 		draw_circle(sensor,84+sin(time*3)*3,Color("ffe5b448"),false,2,true)
-	if bell.distance_to(Vector2(245,541)) < 10:
-		draw_circle(bell,83,Color("0c1a1ee6"))
-		draw_circle(bell,82,Color("c59750"),false,2,true)
-	var grip := Rect2(bell+Vector2(8,-52),Vector2(138,138))
-	var lifted := bell.distance_to(Vector2(245,541)) > 10
-	if lifted: POV.paint(self,POV.Pose.GRAB,grip)
+	# 铃铛悬在门边的挂钩，取下时底座留在原位。
+	draw_circle(bell_home,83,Color("0c1a1ee6"))
+	draw_circle(bell_home,82,Color("c59750"),false,2,true)
+	var hook := bell_home + Vector2(6,-60)
+	draw_circle(hook,10,Color("271c13"),true,-1,true)
+	draw_circle(hook,8,Color("af7f4d"),true,-1,true)
+	draw_circle(hook + Vector2(-2,-2),4,Color("f5d89f"),true,-1,true)
 	Props.paint(self,"bell",Rect2(bell-Vector2(74,74),Vector2(148,148)))
-	if lifted: POV.paint(self,POV.Pose.GRAB,grip,true)

@@ -89,7 +89,7 @@ func choose_step() -> void:
 		if orders.has_order_for(held):
 			set_step(delivery, delivery.badge, "E  交付成品")
 		else:
-			set_step(null, null, "Q  丢弃错拿成品")
+			set_step(null, null, "Q  丢弃 −3 分")
 		return
 
 	var ready: Node2D
@@ -110,7 +110,7 @@ func choose_step() -> void:
 		var text := "按住 E 投料" if available.method == available.HOLD else "E  投料"
 		set_step(available, available.sign, "%s · %s" % [text, available.flavor])
 	elif ready != null:
-		var text := "E  取成品" if held.is_empty() else "Q  腾空双手再取"
+		var text := "E  取成品" if held.is_empty() else "Q  腾空双手 −3 分"
 		set_step(ready, ready.sign, text)
 	elif working != null:
 		var text: String = lesson_guide.processing_hint(working) if working.player_near else "加工中 · 等绿灯"
@@ -151,9 +151,6 @@ func update_waypoint() -> void:
 	if NavigationServer2D.map_get_iteration_id(map) == 0:
 		return
 	var path := NavigationServer2D.map_get_path(map, origin, waypoint, true)
-	var mat: Rect2 = floor_art.warning_mat.grow(9.0)
-	if game.current_phase == 2 and not mat.has_point(origin) and not mat.has_point(waypoint) and route.path_crosses_rect(path, mat):
-		path = route.detour_around_mat(map, origin, waypoint, mat, path)
 	for point in path:
 		if origin.distance_squared_to(point) >= 400.0:
 			waypoint = point

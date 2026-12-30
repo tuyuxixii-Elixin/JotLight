@@ -2,6 +2,10 @@ extends Panel
 
 const UI = preload("res://scripts/game_ui.gd")
 const Audio = preload("res://scripts/game_audio.gd")
+signal changed
+var dragging := -1
+var start_y := 0.0
+var dragged := false
 var digits := [0, 0, 0]
 var windows: Array[Label] = []
 var wheels: Array[Button] = []
@@ -20,14 +24,14 @@ func _ready() -> void:
 		wheel.name = "Wheel%d" % index
 		wheel.position = Vector2(x, 33)
 		wheel.size = Vector2(78, 42)
-		wheel.tooltip_text = "第 %d 位 · 点击或用上下键转动" % (index + 1)
+		wheel.tooltip_text = "上下拖动转轮，也可滚动鼠标"
 		UI.skin(wheel)
 		var window := Label.new()
 		window.text = "0"
 		wheel.add_child(window)
 		UI.ink(window, Rect2(0, 0, 78, 40), 30, UI.DOT_MATRIX_FONT)
 		window.add_theme_color_override("font_color", Color("ffdea0"))
-		wheel.pressed.connect(turn.bind(index, 1))
+		wheel.pressed.connect(press_wheel.bind(index))
 		wheel.gui_input.connect(wheel_input.bind(index))
 		add_child(wheel)
 		wheels.append(wheel)
@@ -46,7 +50,28 @@ func add_arrow(index: int, step: int, at: Vector2) -> void:
 	arrow.pressed.connect(turn.bind(index, step))
 	add_child(arrow)
 
+func press_wheel(index: int) -> void:
+	if not dragged: turn(index, 1)
+	dragged = false
+
+
 func wheel_input(event: InputEvent, index: int) -> void:
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			dragging = index if event.pressed else -1
+			if event.pressed:
+				start_y = event.position.y
+				dragged = false
+		elif event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			turn(index, 1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else -1)
+			get_viewport().set_input_as_handled()
+	elif event is InputEventMouseMotion and dragging == index and (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
+		var step := int((start_y-event.position.y)/18.0)
+		if step != 0:
+			dragged = true
+			start_y -= step*18.0
+			turn(index,step)
+
 	if event.is_action_pressed("ui_up") or event.is_action_pressed("ui_down"):
 		turn(index, 1 if event.is_action_pressed("ui_up") else -1)
 		get_viewport().set_input_as_handled()
@@ -57,9 +82,12 @@ func turn(index: int, step: int) -> void:
 	var window := windows[index]
 	window.text = str(digits[index])
 	if motion[index]: motion[index].kill()
-	window.position.y = 8.0 * step
+	window.position.y = 8.0 * signi(step)
 	motion[index] = create_tween()
 	motion[index].tween_property(window, "position:y", 0.0, 0.13).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+	changed.emit()
+
 
 func combination() -> String:
 	return "%d%d%d" % digits

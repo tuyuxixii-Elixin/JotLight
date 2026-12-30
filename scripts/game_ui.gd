@@ -3,7 +3,7 @@ extends RefCounted
 # 只把贴图作为底层，保留实时文字和原有鼠标交互。
 const JUDGE = preload("res://assets/feishu/icon_judge.png")
 const WATCH = preload("res://assets/feishu/icon_watch.png")
-const DOT_MATRIX_FONT = preload("res://assets/fonts/dotted_hud.tres")
+const DOT_MATRIX_FONT = preload("res://assets/fonts/shiver.tres")
 const FLAVORS := {"原味":"plain","鸡蛋":"egg","红枣":"jujube","巧克力":"chocolate","香蕉":"banana"}
 
 static func emblem(parent: Node, rect: Rect2) -> TextureRect:
@@ -21,6 +21,7 @@ static func emblem(parent: Node, rect: Rect2) -> TextureRect:
 
 
 static func tex(key: String) -> Texture2D:
+	if key == "title": return preload("res://assets/ui/title_scratched.svg")
 	return load("res://assets/ui/ui_" + key + ".png")
 
 
@@ -32,6 +33,15 @@ static func image(parent: Node,key: String,rect: Rect2,behind := false) -> Textu
 	parent.add_child(item)
 	item.texture = tex(key)
 	item.size = rect.size
+	if key == "title":
+		item.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		item.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		if rect.size.x > 500:
+			var shadow := item.duplicate() as TextureRect
+			shadow.position += Vector2(2, 4)
+			shadow.modulate = Color("291913e5")
+			parent.add_child(shadow)
+			parent.move_child(shadow, item.get_index())
 	if behind:
 		parent.move_child(item,0)
 	return item

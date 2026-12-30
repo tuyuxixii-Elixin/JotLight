@@ -1,280 +1,280 @@
 extends Control
 
-const POV = preload("res://scripts/pov.gd")
-var lamp_in_hand := false
-var grabbing := false
 const Props = preload("res://scripts/props.gd")
-
-func _ready():
-	texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-
+const POV = preload("res://scripts/pov.gd")
+const SHED := preload("res://assets/feishu/sc_shed.png")
+const SHIFT := Vector2(0,-91)
+const GOLD := Color("ffdb8a")
+const KEY_HOOK := Vector2(978,154)
+const KEY_HOLE := Vector2(1070,233)
+const WOOL := Rect2(285,311,54,46)
+const LETTER := Rect2(727,174,72,83)
+const RULE_PAGE := Rect2(1016,88,103,134)
+const FEED := Rect2(1165,484,109,80)
+# 在 1280 × 720 原画上沿边缘落点。点击、键盘聚焦与勾边共用同一组轮廓。
+const CONTOURS := {
+	&"CabinetButton":[0,330,31,328,86,325,163,333,202,338,215,343,219,352,215,362,205,364,203,404,201,478,207,539,211,565,222,580,223,594,218,604,208,610,194,611,181,599,80,639,84,654,78,668,68,673,55,673,37,650,15,637,5,464,0,408],
+	&"DoorButton":[948,231,973,213,1003,190,1047,157,1077,143,1110,137,1132,139,1147,145,1154,430,1111,434,1085,444,1063,438,1041,437,1020,442,1010,450,1003,476,981,485,966,484,940,477],
+	&"BoxButton":[1037,601,1047,553,1052,521,1057,501,1054,497,1055,489,1062,486,1072,468,1088,449,1104,437,1124,431,1144,431,1205,438,1246,446,1270,457,1279,463,1279,587,1237,600,1170,625,1157,636,1156,643,1042,609],
+	&"BedButton":[200,408,225,399,256,395,306,388,349,392,372,382,402,385,423,379,439,383,467,389,476,396,460,394,478,403,482,411,463,407,474,421,475,434,469,446,458,453,441,450,333,483,325,495,306,498,294,494,285,482,236,471,211,482],
+	&"DeskButton":[714,339,728,334,774,331,842,334,906,336,919,339,925,347,924,354,902,357,864,358,854,389,840,398,769,392,746,389,739,411,751,450,741,473,730,475,718,468,726,437,715,397,722,354,712,353],
+}
+const PAIL := [533,399,538,395,548,393,563,392,578,393,589,395,595,399,595,405,591,411,589,430,584,446,576,450,563,451,550,450,541,446,536,410,533,405]
+const PANEL_L := [53,404,62,393,108,382,121,384,128,396,130,561,126,582,114,590,78,601,64,600,58,590]
+const PANEL_R := [128,399,134,384,145,380,173,377,186,382,192,397,192,542,187,558,174,565,149,576,136,577,131,567]
+const LID := [1056,493,1072,464,1093,443,1115,433,1140,430,1202,438,1247,446,1278,462,1278,503,1203,522]
 var cleared := false
 var light := false
 var open := false
 var bare := false
+var feed_available := false
 var ready_door := false
-var passage := false
-var at_entry := false
-const SHED := preload("res://assets/feishu/sc_shed.png")
-const CORRIDOR := preload("res://assets/feishu/sc_corridor.png")
-const ENTRY := preload("res://assets/feishu/sc_entry.png")
-var beam := 0.0
-var approach := 0.0
-var night := false
-var receipt := false
-var figure := ""
 var wool := true
 var rule_glint := true
 var exploring := false
+var grabbing := false
+var key_taken := false
+var key_drag := false
+var key_at := Vector2.ZERO
+var cabinet_open := false
+var cabinet_angle := 0.0
+var lid_angle := 0.0
+var bolt := 0.0
 var bucket_x := 35.0
 var glint := 0.0
 var focused_prop: StringName
 var focus_strength := 0.0
-var focus_masks := {}
-const FOCUS_COLOR := Color("ffd793")
-# 轮廓沿宿舍底图取样。坐标按 800×450 的预览标定。
-const ROOM_CONTOURS := {
-	&"CabinetButton": [Vector2(0,208),Vector2(97,204),Vector2(133,210),Vector2(137,221),Vector2(126,232),Vector2(132,351),Vector2(140,366),Vector2(133,379),Vector2(44,416),Vector2(26,423),Vector2(13,408),Vector2(5,251),Vector2(0,239)],
-	&"DoorButton": [Vector2(585,142),Vector2(605,119),Vector2(641,94),Vector2(677,86),Vector2(717,87),Vector2(730,104),Vector2(738,271),Vector2(694,270),Vector2(661,279),Vector2(625,301),Vector2(595,305)],
-	&"BoxButton": [Vector2(647,343),Vector2(664,293),Vector2(682,279),Vector2(708,269),Vector2(737,270),Vector2(777,278),Vector2(799,292),Vector2(799,371),Vector2(754,392),Vector2(723,404),Vector2(650,376)],
-	&"BedButton": [Vector2(133,254),Vector2(169,243),Vector2(227,237),Vector2(264,241),Vector2(292,252),Vector2(301,271),Vector2(291,285),Vector2(224,295),Vector2(196,311),Vector2(182,299),Vector2(141,289)],
-}
+var masks := {}
+var outlines := {}
+
+
+func _ready() -> void:
+	texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	for id in CONTOURS: outlines[id] = points(CONTOURS[id], SHIFT)
+
+
+static func points(a: Array, origin := Vector2.ZERO) -> PackedVector2Array:
+	var data := PackedVector2Array()
+	for i in range(0, a.size(), 2):
+		data.append(Vector2(a[i],a[i+1]) + origin)
+	return data
+
+
+static func area(shape: PackedVector2Array) -> Rect2:
+	var bounds := Rect2(shape[0],Vector2.ZERO)
+	for point in shape: bounds = bounds.expand(point)
+	return bounds
+
+
+func hit_bounds(id: StringName) -> Rect2:
+	match id:
+		&"KeyButton": return Rect2(KEY_HOOK-Vector2(22,8),Vector2(46,95))
+		&"RulesButton": return RULE_PAGE
+		&"GrassButton": return FEED
+		&"Bucket": return Rect2(35,416,189,154)
+		&"BoxButton": return Rect2(1031,258,249,302)
+		&"DeskButton": return area(outlines[id]).merge(LETTER)
+	return area(outlines[id]).grow(2)
+
+
+func matches(pt: Vector2,id: StringName) -> bool:
+	match id:
+		&"RulesButton": return RULE_PAGE.has_point(pt)
+		&"KeyButton": return not key_taken and hit_bounds(id).has_point(pt)
+		&"GrassButton": return feed_available and not bare and FEED.has_point(pt)
+		&"DeskButton":
+			if LETTER.has_point(pt): return true
+		&"Bucket":
+			return not cleared and (Geometry2D.is_point_in_polygon(pt,pail_shape(0)) or Geometry2D.is_point_in_polygon(pt,pail_shape(1)))
+		&"BoxButton":
+			if lid_angle > 0.1 and Geometry2D.is_point_in_polygon(pt,lifted_lid()): return true
+	return Geometry2D.is_point_in_polygon(pt,outlines[id])
+
 
 func set_prop_focus(target: StringName, delta: float, selected: bool) -> void:
-	if not target.is_empty() and target != focused_prop:
+	if not target.is_empty() and focused_prop != target:
 		focused_prop = target
 		focus_strength = 0.0
-	var strength := 0.0 if target.is_empty() else (1.0 if selected else 0.7)
-	var next := move_toward(focus_strength, strength, delta * 7.0)
-	if not is_equal_approx(next, focus_strength):
+	var strength := 0.0 if target.is_empty() else (1.0 if selected else 0.82)
+	var next := move_toward(focus_strength,strength,delta*8)
+	if not is_equal_approx(next,focus_strength):
 		focus_strength = next
 		queue_redraw()
 
 
-func _focus_for(id: StringName) -> float:
+func strength_for(id: StringName) -> float:
 	return focus_strength if exploring and focused_prop == id else 0.0
 
 
-func _paint_room_focus() -> void:
-	if focus_strength <= 0.0 or not exploring or not ROOM_CONTOURS.has(focused_prop):
-		return
-	if focused_prop == &"BedButton" and wool:
-		return
-	var points: Array = ROOM_CONTOURS[focused_prop]
-	var center := Vector2.ZERO
-	for point: Vector2 in points:
-		center += point
-	center /= points.size()
-	var shape := PackedVector2Array()
-	var uvs := PackedVector2Array()
-	for point: Vector2 in points:
-		var raised := center + (point - center) * (1.0 + 0.09 * focus_strength)
-		shape.append(raised * 1.6 - Vector2(0, 91))
-		uvs.append(point / Vector2(800, 450))
-	draw_polygon(shape, PackedColorArray([Color(1.09, 1.06, 1.01)]), uvs, SHED)
-	shape.append(shape[0])
-	draw_polyline(shape, Color(FOCUS_COLOR, focus_strength * 0.28), 7.0, true)
-	draw_polyline(shape, Color(FOCUS_COLOR, focus_strength), 2.5, true)
+func outline(shape: PackedVector2Array, strength: float) -> void:
+	if strength <= 0.0: return
+	var loop := shape.duplicate()
+	loop.append(loop[0])
+	draw_polyline(loop, Color("f5a344",0.13*strength),13,true)
+	draw_polyline(loop, Color("ffca68",0.32*strength),6,true)
+	draw_polyline(loop, Color("ffecb7",strength),2.0,true)
 
 
-func _prop_mask(key: String, texture: AtlasTexture) -> Texture2D:
-	if not focus_masks.has(key):
-		var mask := texture.atlas.get_image().get_region(Rect2i(texture.region))
-		var ratio := 128.0 / maxf(mask.get_width(), mask.get_height())
-		mask.resize(maxi(1, roundi(mask.get_width() * ratio)), maxi(1, roundi(mask.get_height() * ratio)))
-		mask.convert(Image.FORMAT_RGBA8)
-		for y in mask.get_height():
-			for x in mask.get_width():
-				mask.set_pixel(x, y, Color(1, 1, 1, mask.get_pixel(x, y).a))
-		focus_masks[key] = ImageTexture.create_from_image(mask)
-	return focus_masks[key]
-
-
-func _inspectable(key: String, id: StringName, bounds: Rect2, angle := 0.0) -> void:
-	var strength := _focus_for(id)
-	draw_set_transform(bounds.get_center(), angle, Vector2.ONE * (1.0 + strength * 0.13))
-	var local_bounds := Rect2(-bounds.size * 0.5, bounds.size)
-	if strength > 0.0:
-		var texture := Props.get_art(key) as AtlasTexture
-		var fit := bounds.size / texture.get_size()
-		var extent := texture.get_size() * minf(fit.x, fit.y)
-		var mask := _prop_mask(key, texture)
-		for step in 8:
-			var offset := Vector2.from_angle(step * TAU / 8) * 4.5
-			draw_texture_rect(mask, Rect2(-extent * 0.5 + offset, extent), false, Color("302317", strength * 0.68))
-		for step in 8:
-			var offset := Vector2.from_angle(step * TAU / 8) * 3.0
-			draw_texture_rect(mask, Rect2(-extent * 0.5 + offset, extent), false, Color(FOCUS_COLOR, strength))
-	Props.paint(self, key, local_bounds)
+func inspectable(key: String, id: StringName, bounds: Rect2, angle := 0.0) -> void:
+	var strength := strength_for(id)
+	draw_set_transform(bounds.get_center(),angle)
+	var tex := Props.get_art(key) as AtlasTexture
+	var fit := bounds.size/tex.get_size()
+	var extent := tex.get_size()*minf(fit.x,fit.y)
+	if strength > 0:
+		if not masks.has(key):
+			var mask := tex.atlas.get_image().get_region(Rect2i(tex.region))
+			var ratio := 152.0 / maxf(mask.get_width(),mask.get_height())
+			mask.resize(maxi(1,roundi(mask.get_width()*ratio)),maxi(1,roundi(mask.get_height()*ratio)))
+			mask.convert(Image.FORMAT_RGBA8)
+			for y in mask.get_height():
+				for x in mask.get_width():
+					mask.set_pixel(x,y,Color(1,1,1,mask.get_pixel(x,y).a))
+			masks[key] = ImageTexture.create_from_image(mask)
+		for radius in [6.0,2.5]:
+			for i in 12:
+				var offset: Vector2 = Vector2.from_angle(i*TAU/12.0)*radius
+				draw_texture_rect(masks[key],Rect2(-extent*0.5+offset,extent),false,Color(GOLD,strength*(0.11 if radius > 4 else 0.9)))
+	draw_texture_rect(tex,Rect2(-extent*0.5,extent),false)
 	draw_set_transform(Vector2.ZERO)
 
-func box(x, y, w, h, color):
-	draw_rect(Rect2(x,y,w,h), Color(color))
 
-func line(x,y,u,v,c,width=2.0):
-	draw_line(Vector2(x,y),Vector2(u,v),Color(c),width,true)
+func _process(delta: float) -> void:
+	var moving := cabinet_angle != float(cabinet_open) or lid_angle != float(open)
+	if not moving and not (exploring and (rule_glint or ready_door)): return
+	cabinet_angle = move_toward(cabinet_angle,float(cabinet_open),delta*3.2)
+	lid_angle = move_toward(lid_angle,float(open),delta*3.5)
+	glint = fmod(glint+delta*0.42,1.0)
+	queue_redraw()
 
-func plate(x,y,w,h,c):
-	box(x-4,y-4,w+8,h+8,"101e23")
-	box(x,y,w,h,c)
-	box(x,y,w,4,"d7e2ce44")
-	box(x,y+h-7,w,7,"0a19264d")
 
-func _process(delta):
-	if exploring and rule_glint:
-		glint = fmod(glint + delta * 0.32, 1.0)
-		queue_redraw()
-	if passage:
-		approach = minf(approach + delta * 0.18,1.0)
-		beam = fmod(beam + delta * 0.26, 1.0)
-		queue_redraw()
-
-func _draw():
-	box(-1600,-1000,4800,3000,"0c181d")
-	if passage:
-		_corridor()
-		if figure != "": _portrait(318,figure)
-		return
-	# 背景整体向上移，让右下角的草槽露出对话框。热点在 prologue.tscn。
-	draw_texture(SHED,Vector2(0,-91))
-	_paint_room_focus()
-	if wool:
-		_inspectable("wool", &"BedButton", Rect2(286,317,49,39))
-	_inspectable("letter_front", &"DeskButton", Rect2(729,181,64,76), -0.14)
-	if cleared and not light:
-		line(106,320,106,444,"b7a3e07a",2)
-	if open and not bare:
-		_inspectable("feed", &"GrassButton", Rect2(1170,475,107,79))
-	# 料箱已画在底图上。取走铃铛后只标示锁扣，开箱原图留在调查页。
-	if open:
-		draw_circle(Vector2(1120,448),7,Color("302412"))
-		draw_circle(Vector2(1120,448),4,Color("dfc16d"))
-	_inspectable("rules", &"RulesButton", Rect2(1017,95,100,124))
-	if rule_glint and exploring:
+func _draw() -> void:
+	draw_rect(Rect2(-1500,-1000,4600,3000),Color("101413"))
+	draw_texture(SHED,SHIFT)
+	for i in 36:
+		draw_rect(Rect2(0,485+i*4,1280,4),Color("101413",smoothstep(0,33,i)))
+	closet()
+	chest()
+	if outlines.has(focused_prop) and not (focused_prop == &"BedButton" and wool):
+		outline(outlines[focused_prop],focus_strength)
+	if wool: inspectable("wool",&"BedButton",WOOL)
+	inspectable("letter_front",&"DeskButton",LETTER,-0.14)
+	if feed_available and not bare: inspectable("feed",&"GrassButton",FEED)
+	inspectable("rules",&"RulesButton",RULE_PAGE)
+	if not key_taken or key_drag:
+		var at := key_at if key_drag else KEY_HOOK
+		if not key_drag:
+			draw_line(at-Vector2(0,12),at+Vector2(0,10),Color("754221"),4,true)
+			draw_circle(at-Vector2(0,9),5,Color("251a0e"))
+			draw_circle(at-Vector2(1,10),3,Color("cea678"))
+		draw_set_transform(at+Vector2(0,10),1.46 if not key_drag else -0.25,Vector2.ONE*0.30)
+		paint_key(self,strength_for(&"KeyButton"))
+		draw_set_transform(Vector2.ZERO)
+	if exploring and (rule_glint or ready_door):
 		var twinkle := maxf(0,1-absf(glint-0.5)*5)
-		var pt := Vector2(1101,200)
-		draw_circle(pt,6+twinkle*23,Color(1,0.9,0.66,twinkle*0.22))
+		var pt := Vector2(1100,200) if rule_glint else KEY_HOLE
+		draw_circle(pt,6+twinkle*18,Color(1,0.9,0.66,twinkle*0.22))
 		for axis in [Vector2.RIGHT,Vector2.DOWN]:
-			line(pt.x-14*twinkle*axis.x,pt.y-14*twinkle*axis.y,pt.x+14*twinkle*axis.x,pt.y+14*twinkle*axis.y,"fff7de",2)
-	if ready_door:
-		draw_circle(Vector2(1145,100),23,Color("f4795f25"))
-		draw_circle(Vector2(1145,100),10,Color("331d13"))
-		draw_circle(Vector2(1145,100),7,Color("ff6c55"))
-	_pails()
+			draw_line(pt-14*twinkle*axis,pt+14*twinkle*axis,Color("fff7de"),2,true)
+	if bolt > 0.0:
+		draw_texture_rect_region(SHED,Rect2(1040,201,122,67),Rect2(1040,212,122,67))
+		draw_texture_rect_region(SHED,Rect2(1041-58*bolt,203,121,60),Rect2(1041,294,121,60))
+		draw_line(Vector2(1147,62),Vector2(1152,336),Color("ffdb8a",bolt),2+bolt*5,true)
+	pails()
 	if exploring and grabbing:
-		var hand := Rect2(bucket_x+56,400,179,179)
+		var hand := Rect2(bucket_x+50,430,152,152)
 		POV.paint(self,POV.Pose.GRAB,hand)
 		POV.paint(self,POV.Pose.GRAB,hand,true)
-	elif exploring and lamp_in_hand:
-		POV.light(self)
-	if night: _memory()
-	if figure != "": _portrait(881,figure)
 
-func poly(points, color):
-	draw_colored_polygon(PackedVector2Array(points),Color(color))
 
-# 沿 S01 现有小桶的边缘取样，保留原图，两个前景桶共用同一拖动区域。
-const PAIL := [
-	Vector2(534,401),Vector2(537,397),Vector2(548,394),Vector2(561,393),
-	Vector2(577,394),Vector2(591,397),Vector2(594,401),Vector2(591,406),
-	Vector2(585,446),Vector2(577,449),Vector2(565,451),Vector2(550,449),
-	Vector2(542,446),Vector2(537,408)
-]
+static func paint_key(canvas: CanvasItem, glow := 0.0) -> void:
+	var shape := points([24,-8,205,-8,213,-2,213,18,198,18,198,9,185,9,185,27,168,27,168,9,153,9,153,5,24,5])
+	shape.append(shape[0])
+	if glow > 0:
+		canvas.draw_polyline(shape,Color(GOLD,glow),18,true)
+		canvas.draw_arc(Vector2.ZERO,32,0,TAU,48,Color(GOLD,glow),30,true)
+	canvas.draw_colored_polygon(shape,Color("d59943"))
+	canvas.draw_polyline(shape,Color("311f10"),5,true)
+	canvas.draw_line(Vector2(29,-4),Vector2(204,-4),Color("ffdc86"),3,true)
+	canvas.draw_arc(Vector2.ZERO,32,0,TAU,48,Color("311d10"),23,true)
+	canvas.draw_arc(Vector2.ZERO,32,0,TAU,48,Color("bf8133"),14,true)
+	canvas.draw_arc(Vector2.ZERO,34,3.45,6.05,32,Color("ffe188"),5,true)
 
-func _pails():
-	var strength := _focus_for(&"Bucket")
-	var factor := 1.0 + strength * 0.08
-	for i in range(1,-1,-1):
-		var pos := Vector2(bucket_x+i*68,412-i*37)
-		draw_set_transform(pos+Vector2(60,105),0,Vector2(1,0.18))
-		draw_circle(Vector2.ZERO,65,Color("140e09b3"))
-		draw_set_transform(pos + Vector2(57, 88) * (1.0 - factor), 0, Vector2.ONE * factor)
-		var vertices := PackedVector2Array()
-		var uvs := PackedVector2Array()
-		for pt in PAIL:
-			vertices.append((pt-Vector2(534,393))*1.9)
-			uvs.append(pt/SHED.get_size())
-		draw_polygon(vertices,PackedColorArray([Color(1.12,1.07,0.98) if i else Color(1.32,1.21,1.08)]),uvs,SHED)
-		vertices.append(vertices[0])
-		draw_polyline(vertices,Color("23180ddf"),2,true)
-		if strength > 0.0:
-			draw_polyline(vertices, Color(FOCUS_COLOR, strength), 3, true)
-		draw_arc(Vector2(56,24),45,0,PI,32,Color("25170e"),6,true)
-		draw_arc(Vector2(56,23),45,0,PI,32,Color("af8655"),2,true)
-	draw_set_transform(Vector2.ZERO)
 
-func _memory():
-	box(0,68,1280,510,"08152ad4")
-	for i in range(11,0,-1):
-		draw_circle(Vector2(816,291),i*36,Color("ffaf5508"))
-	line(816,68,816,134,"15101c",5)
-	draw_circle(Vector2(816,147),18,Color("ffe3a5"))
-	poly([Vector2(794,122),Vector2(838,122),Vector2(864,150),Vector2(767,150)],"242530")
-	box(767,149,97,3,"dcb174")
-	poly([Vector2(779,152),Vector2(852,152),Vector2(1060,578),Vector2(425,578)],"f9ba6722")
-	for i in 40:
-		draw_circle(Vector2(721+i*97%176,208+i*173%320),1.4,Color("ffedb350"))
-	if not receipt: return
-	var hands := Rect2(454,220,358,358)
-	POV.paint(self,POV.Pose.PAPER,hands)
-	draw_set_transform(Vector2(635,321),-0.07)
-	Props.paint(self,"score_slip",Rect2(-79,-230,158,460))
-	# 前夜使用相同票面，不沿用第七日的日期。
-	box(-67,-185,132,24,"f3e6c9")
-	draw_string(ThemeDB.fallback_font,Vector2(-66,-168),"第六日    /    059",HORIZONTAL_ALIGNMENT_CENTER,132,13,Color("513b2c"))
-	draw_set_transform(Vector2.ZERO)
-	POV.paint(self,POV.Pose.PAPER,hands,true)
+func paint_piece(vertices: PackedVector2Array, source: PackedVector2Array, tint: Color) -> void:
+	var uv := PackedVector2Array()
+	for pt in source: uv.append(pt/SHED.get_size())
+	draw_polygon(vertices,PackedColorArray([tint]),uv,SHED)
 
-func _portrait(x: int, who: String):
-	# A two-tone silhouette layered over the dialogue, never an actor in the room.
-	var goat := who == "goat"
-	var ink := "10131e" if goat else "252430"
-	var edge := "c1afd1" if goat else "d9b882"
-	draw_set_transform(Vector2(x,578))
-	draw_circle(Vector2(0,-234),212,Color("0c12245e"))
-	draw_arc(Vector2(0,-234),202,0,TAU,96,Color(Color(edge),0.38),2,true)
-	for side in [-1,1]:
-		draw_set_transform(Vector2(x,578),0,Vector2(side,1))
-		if goat:
-			poly([Vector2(25,-324),Vector2(49,-413),Vector2(104,-476),Vector2(81,-407),Vector2(75,-303)],edge)
-			poly([Vector2(22,-324),Vector2(50,-412),Vector2(101,-469),Vector2(77,-404),Vector2(71,-303)],ink)
-			for i in 4:
-				line(47+i*4,-369-i*12,72+i*2,-359-i*12,"53455c",2)
-		poly([Vector2(41,-300),Vector2(156,-323),Vector2(130,-279),Vector2(71,-255)],edge)
-		poly([Vector2(41,-300),Vector2(153,-321),Vector2(125,-277),Vector2(66,-251)],ink)
-		poly([Vector2(0,0),Vector2(182,0),Vector2(146,-119),Vector2(66,-166),Vector2(35,-256),Vector2(-1,-250)],ink)
-		line(179,-2,146,-119,edge,2)
-		line(146,-119,66,-166,edge,2)
-		if goat:
-			poly([Vector2(0,-24),Vector2(87,-122),Vector2(67,-128),Vector2(91,-170),Vector2(44,-185)],"2d293b")
-			line(1,-24,87,-122,"5b5068",2)
-		else:
-			poly([Vector2(0,-122),Vector2(86,-158),Vector2(62,-189),Vector2(0,-159)],"654e3f")
-	draw_set_transform(Vector2(x,578))
-	if goat:
-		poly([Vector2(-88,-295),Vector2(-50,-355),Vector2(42,-357),Vector2(88,-302),Vector2(58,-226),Vector2(0,-170),Vector2(-63,-224)],ink)
-		line(-86,-299,-50,-355,edge)
-		line(-50,-355,42,-357,edge)
-		line(42,-357,87,-301,edge)
-		for i in 3:
-			draw_circle(Vector2(0,-66+i*21),4,Color("897861"))
-		line(-58,-262,-25,-265,"992e36",3)
-		line(25,-265,58,-262,"992e36",3)
+
+func closet() -> void:
+	if cabinet_angle < 0.01: return
+	var t := smoothstep(0.0,1.0,cabinet_angle)
+	var dark := points([54,399,124,379,186,376,192,394,190,554,142,578,64,603,54,586],SHIFT)
+	draw_colored_polygon(dark,Color("19150f"))
+	draw_line(Vector2(50,406),Vector2(190,377),Color("5a4226"),7,true)
+	if not light:
+		Props.paint(self,"uvlamp",Rect2(74,339,91,60))
 	else:
-		for i in 13:
-			var point := Vector2(0,-280)+Vector2.from_angle(TAU*i/13)*77
-			draw_circle(point,34,Color(edge))
-		for i in 13:
-			draw_circle(Vector2(0,-280)+Vector2.from_angle(TAU*i/13)*77,31,Color(ink))
-		draw_circle(Vector2(0,-280),78,Color(ink))
-		line(-28,-140,-46,-13,"997247",7)
-	draw_set_transform(Vector2.ZERO)
+		draw_set_transform(Vector2(122,361),-0.15)
+		draw_rect(Rect2(-20,-26,40,55),Color("be9f69"))
+		for i in 5: draw_line(Vector2(-14,-16+i*8),Vector2(13,-16+i*8),Color("765838"),2)
+		draw_set_transform(Vector2.ZERO)
+	for i in 2:
+		var src := points(PANEL_L if i == 0 else PANEL_R)
+		var panel := PackedVector2Array()
+		for pt in src:
+			var hinge := 53.0 if i == 0 else 191.0
+			panel.append(Vector2(hinge+(pt.x-hinge)*(1.0-0.82*t),pt.y+absf(pt.x-hinge)*0.20*t)+SHIFT)
+		paint_piece(panel,src,Color.WHITE)
+		outline(panel,strength_for(&"CabinetButton")*0.5)
 
-func _corridor():
-	var zoom := 1.0 + 0.085 * smoothstep(0,1,approach)
-	draw_set_transform(Vector2(640,314)*(1-zoom),0,Vector2(zoom,zoom))
-	draw_texture_rect(ENTRY if at_entry else CORRIDOR,Rect2(0,0,1280,720),false)
-	if not at_entry:
-		var x := 1280 * beam
-		draw_colored_polygon(PackedVector2Array([Vector2(313,157),Vector2(346,157),Vector2(x+120,720),Vector2(x-120,720)]),Color("fff5d925"))
-	draw_set_transform(Vector2.ZERO)
+
+func lifted_lid() -> PackedVector2Array:
+	var shape := points(LID,SHIFT)
+	var t := smoothstep(0.0,1.0,lid_angle)
+	for i in shape.size():
+		shape[i] += Vector2(-17*t,-(71+0.45*(shape[i].y-356))*t)
+	return shape
+
+
+func chest() -> void:
+	if lid_angle <= 0.01: return
+	var t := smoothstep(0.0,1.0,lid_angle)
+	var lid := lifted_lid()
+	var opening := points(LID,SHIFT)
+	draw_colored_polygon(opening,Color("2a2018"))
+	draw_polyline(opening,Color("ad8650"),4,true)
+	var interior := PackedVector2Array([opening[0],lid[0],lid[9],lid[8],opening[8],opening[9]])
+	draw_colored_polygon(interior,Color("463a29"))
+	draw_polyline(interior,Color("8e6c46"),5,true)
+	paint_piece(lid,points(LID),Color("bdad8e"))
+	outline(lid,strength_for(&"BoxButton"))
+	Props.paint(self,"note_book_front",Rect2(1093,398-42*t,71,74*t))
+	draw_line(Vector2(1056,403),Vector2(1202,430),Color("76603e"),8,true)
+
+
+func pail_shape(i: int) -> PackedVector2Array:
+	# 两桶底部落在柜脚前方同一地面上，向画面深处移动时同步缩小。
+	var depth := (bucket_x-35.0)*0.11 + 27.0*i
+	var foot := Vector2(bucket_x+57+i*79,573-depth)
+	var factor := 1.87-depth*0.005
+	var shape := PackedVector2Array()
+	for pt in points(PAIL):
+		shape.append(foot+(pt-Vector2(564,451))*factor)
+	return shape
+
+
+func pails() -> void:
+	for i in range(1,-1,-1):
+		var shape := pail_shape(i)
+		var bounds := area(shape)
+		draw_set_transform(Vector2(bounds.get_center().x,bounds.end.y-6),0,Vector2(1,0.23))
+		for j in 4: draw_circle(Vector2.ZERO,bounds.size.x*0.56-j*6,Color("120e0866"),true,-1,true)
+		draw_set_transform(Vector2.ZERO)
+		paint_piece(shape,points(PAIL),Color("d8cdb6") if i else Color.WHITE)
+		outline(shape,strength_for(&"Bucket"))
+		var center := bounds.position + bounds.size * Vector2(0.5,0.22)
+		draw_arc(center,bounds.size.x*0.42,0,PI,32,Color("25170e"),5,true)
+		draw_arc(center-Vector2(0,1),bounds.size.x*0.42,0,PI,32,Color("af8655"),1.6,true)
+

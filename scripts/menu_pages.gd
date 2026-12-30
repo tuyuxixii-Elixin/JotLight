@@ -2,6 +2,7 @@ extends "res://scripts/menu_book.gd"
 
 const UI = preload("res://scripts/game_ui.gd")
 const Manual = preload("res://scripts/key_manual.gd")
+const Paper = preload("res://scripts/rule_paper.gd")
 const NAV := ["操作说明", "选择章节", "存档与读档", "声音与显示", "开始新游戏", "返回标题"]
 const CREAM := Color("fff0cf")
 const SUB := Color("715333")
@@ -24,6 +25,8 @@ var help_tab := 0
 var confirming := false
 var screen_button: Button
 var config_page := false
+var debug_open := false
+var rule_index := 0
 
 
 func _ready() -> void:
@@ -120,6 +123,7 @@ func open() -> void:
 	status.text = "—  游 戏 设 置  —" if location == "title" else "—  游 戏 暂 停  —"
 	resume.text = "返回游戏" if location == "title" else "继续游戏"
 	nav[5].disabled = location == "title"
+	rule_index = unlocked_rules()
 	help_tab = 1 if location == "exam" else 0
 	select(0)
 	resume.grab_focus()
@@ -149,6 +153,7 @@ func select(index: int) -> void:
 func clear_page(title: String, note: String) -> void:
 	confirming = false
 	config_page = false
+	debug_open = false
 	heading.text = title
 	footer.text = note
 	footer.add_theme_color_override("font_color", SUB)
@@ -164,11 +169,14 @@ func notice(message: String) -> void:
 
 func show_controls(index: int) -> void:
 	help_tab = index
-	clear_page("操作说明", Manual.HINTS[index])
+	clear_page("操作说明", Manual.HINTS[index] if index < 3 else "点击纸张可放大查看。旧条款在后续轮次继续生效。")
 	for i in Manual.TABS.size():
-		var b := action(page,Manual.TABS[i],Rect2(186*i,3,175,40),show_controls.bind(i),18)
+		var b := action(page,Manual.TABS[i],Rect2(139*i,3,131,40),show_controls.bind(i),18)
 		b.name = "Help%d" % i
 		button_colors(b, index == i)
+	if index == 3:
+		show_rules()
+		return
 	for i in Manual.ROWS[index].size():
 		var row: Array = Manual.ROWS[index][i]
 		var top: int = 57 + 54*i
@@ -177,6 +185,41 @@ func show_controls(index: int) -> void:
 		words(page,row[1],Rect2(147,top,398,46),17,INK)
 		if i < 5:
 			rule(page,0,top+50,548)
+
+
+func unlocked_rules() -> int:
+	match records.location():
+		"exam": return clampi(int(records.target().current_phase),1,3)
+		"ending": return 3
+		"dorm": return 1 if records.target().phase == "door_wait" else 0
+	return 0
+
+
+func show_rules() -> void:
+	var unlocked := unlocked_rules()
+	rule_index = clampi(rule_index,0,unlocked)
+	var zoom := action(page,"",Rect2(0,56,229,317),host.enlarge.bind(rule_index))
+	zoom.name = "PaperZoom"
+	for key in ["normal","hover","pressed"]:
+		zoom.add_theme_stylebox_override(key,StyleBoxEmpty.new())
+	Paper.place(zoom, Rect2(0,0,229,317),rule_index)
+	zoom.tooltip_text = "放大原件"
+	for i in 4:
+		var title: String = ["序章    丰饶牧场定级细则","第一轮    禁止浪费","第二轮    禁止触碰绿色区域","第三轮    禁止不稳定产出"][i]
+		if i > unlocked:
+			title = ["","第一轮","第二轮","第三轮"][i] + "    尚未公示"
+		var pick := action(page,title,Rect2(248,60+i*51,299,43),turn_rule.bind(i),17)
+		pick.name = "Rule%d" % i
+		button_colors(pick, i == rule_index)
+		pick.disabled = i > unlocked
+	var effect := words(page,Paper.EFFECTS[rule_index],Rect2(252,268,292,99),17,BRICK)
+	effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	effect.add_theme_constant_override("line_spacing",3)
+
+
+func turn_rule(idx: int) -> void:
+	rule_index = idx
+	show_controls(3)
 
 
 func show_chapters() -> void:
@@ -214,7 +257,7 @@ func choose_chapter(index: int, record: Dictionary) -> void:
 	if record.has("time"):
 		detail = "回到最近一次抵达这里的状态。"
 	elif index in [3,4]:
-		detail = "独立试跑从 %d 评优分、15 皮质醇开始。" % record.data.score
+		detail = "独立试跑从 %d 预估分、15 皮质醇开始。" % record.data.score
 	confirm(records.CHAPTERS[index], detail, "进入章节", records.travel.bind(record), index)
 
 
@@ -332,13 +375,141 @@ func show_options() -> void:
 	screen_button.name = "DisplayMode"
 	sync_display()
 	rule(page,0,218,548)
-	words(page,"快捷键",Rect2(0,238,178,39),19,SUB)
-	words(page,"Esc",Rect2(1,286,176,36),19,INK)
-	words(page,"暂停或继续游戏",Rect2(208,286,340,36),18,INK)
-	words(page,"F11 / Alt + Enter",Rect2(1,330,201,36),19,INK)
-	words(page,"切换全屏与窗口",Rect2(208,330,340,36),18,INK)
+	words(page,"减弱闪烁",Rect2(0,232,207,45),21,COVER)
+	var flash := action(page,"已开启" if host.owner_state.reduce_flashes else "已关闭",Rect2(324,232,222,46),toggle_effects,18)
+	flash.name = "ReduceFlashes"
+	button_colors(flash,host.owner_state.reduce_flashes)
+	words(page,"减轻高压警示和结局闪光，保留操作提示。",Rect2(1,292,546,38),17,SUB)
+	words(page,"Esc   暂停或继续",Rect2(1,334,538,32),16,SUB)
+
+
+func toggle_effects() -> void:
+	host.owner_state.reduce_flashes = not host.owner_state.reduce_flashes
+	if records.location() == "exam":
+		records.target().update_warning()
+	elif records.location() == "ending":
+		records.target().art.reduce_flashes = host.owner_state.reduce_flashes
+	records.settings.set_value("game","reduce_flashes",host.owner_state.reduce_flashes)
+	host.save_preferences()
+	show_options()
 
 
 func sync_display() -> void:
 	if config_page and is_instance_valid(screen_button):
 		screen_button.text = "全屏  ·  切为窗口" if host.is_fullscreen() else "窗口  ·  切为全屏"
+
+
+
+# 只在编辑器运行时由暂停菜单挂载，发行包里没有入口或快捷键。
+const Jump = preload("res://scripts/review_jump.gd")
+var section := 1
+var checkpoint := 0
+var edit_values := []
+var use_rhythm := true
+
+
+func show_debug() -> void:
+	var here := records.location() as String
+	var target = records.target()
+	section = 1
+	checkpoint = 0
+	match here:
+		"exam":
+			section = [4,6,8][target.current_phase - 1]
+			if target.phase_running: checkpoint = 1
+		"dorm":
+			if target.phase == "intro": checkpoint = 8+clampi(target.index,0,9)
+			if target.phase == "exit":
+				section = 2 if target.index < 3 else 3
+				checkpoint = target.index if section == 2 else target.index - 3
+			if target.phase == "door_wait":
+				section = 3
+				checkpoint = 5
+		"ending":
+			for i in Jump.END_KEYS.size():
+				if target.stage in Jump.END_KEYS[i]:
+					section = 9+i
+					checkpoint = Jump.END_KEYS[i].find(target.stage)
+					break
+	choose_point(section,checkpoint)
+	if here == "exam" and target.phase_running:
+		use_rhythm = target.order_manager.rhythm
+		for i in 4:
+			edit_values[i].value = [ceili(target.level_time_left()),target.level_delivered,target.score,target.cortisol][i]
+
+
+func choose_point(s: int, step := 0) -> void:
+	section = s
+	checkpoint = posmod(step,Jump.POINTS[s].size())
+	clear_page("场次跳转","仅联调版可用。跳转会替换当前进度，已有存档保留。")
+	debug_open = true
+	edit_values.clear()
+	for i in 14:
+		var b := action(page,"S%02d\n%s" % [i+1,Jump.SCENES[i]],Rect2(79*(i%7),floori(i/7.0)*64,74,59),choose_point.bind(i+1,0),15)
+		b.name = "S%02d" % (i+1)
+		button_colors(b, s == i+1)
+	rule(page,0,137,548)
+	action(page,"‹",Rect2(0,151,47,42),choose_point.bind(s,checkpoint-1),27)
+	action(page,"›",Rect2(500,151,47,42),choose_point.bind(s,checkpoint+1),27)
+	var list := OptionButton.new()
+	list.name = "Point"
+	list.position = Vector2(55,151)
+	list.size = Vector2(437,42)
+	list.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	list.add_theme_font_size_override("font_size",19)
+	list.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	for j in Jump.POINTS[s].size():
+		list.add_item("%02d / %02d     %s" % [j+1,Jump.POINTS[s].size(),Jump.POINTS[s][j]])
+	list.select(checkpoint)
+	button_colors(list,true)
+	list.item_selected.connect(func(idx): choose_point(s,idx))
+	page.add_child(list)
+	var initial := Jump.defaults(s,checkpoint)
+	var p := Jump.phase_for(s)-1
+	var playing := s in [4,6,8] and (checkpoint == 1 or (s==8 and checkpoint == 4))
+	var ending := s in [5,7] or (s in [4,6,8] and checkpoint == 2) or (s==8 and checkpoint == 3)
+	var allowed := [playing,playing or ending,s>=4 and s<=9,s>=4 and s<=9]
+	for i in 4:
+		var field := ["剩余秒数","有效交付","累计预估分","皮质醇"][i] as String
+		var x := 139*i
+		var enabled: bool = allowed[i] and (i<2 or playing or ending or s==9 or checkpoint==0)
+		words(page,field,Rect2(x,209,130,30),16,COVER if enabled else SUB,true)
+		var box_input := SpinBox.new()
+		box_input.name = "Number%d" % i
+		box_input.position = Vector2(x,243)
+		box_input.size = Vector2(130,40)
+		box_input.min_value = 1 if i == 0 else 0
+		box_input.max_value = [Jump.TIMES[p],Jump.TOTALS[p],100,99][i]
+		box_input.value = initial[i]
+		box_input.editable = enabled
+		var line := box_input.get_line_edit()
+		line.add_theme_font_size_override("font_size",19)
+		line.add_theme_color_override("font_color",INK)
+		line.add_theme_color_override("font_uneditable_color",Color("8c7c62"))
+		line.add_theme_stylebox_override("normal",box(CREAM,Color("b18b51"),1))
+		line.add_theme_stylebox_override("read_only",box(Color("e0cba6"),RULE,1))
+		line.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		page.add_child(box_input)
+		edit_values.append(box_input)
+	var rhythm := action(page,"节奏加工" if use_rhythm else "经典加工",Rect2(0,309,135,46),toggle_game_mode,16)
+	rhythm.name = "Mode"
+	rhythm.disabled = s not in [4,5,6,7,8]
+	var go := action(page,"跳至 S%02d" % s,Rect2(298,307,249,50),travel_debug,20)
+	go.name = "Jump"
+	button_colors(go,true)
+	action(page,"恢复默认",Rect2(148,309,135,46),choose_point.bind(s,checkpoint),16)
+
+
+func toggle_game_mode() -> void:
+	use_rhythm = not use_rhythm
+	page.get_node("Mode").text = "节奏加工" if use_rhythm else "经典加工"
+
+
+func travel_debug() -> void:
+	var data := []
+	for entry in edit_values:
+		entry.apply()
+		data.append(int(entry.value))
+	var destination := Jump.record(section,checkpoint,data,use_rhythm)
+	destination["review_jump"] = true
+	records.travel(destination)

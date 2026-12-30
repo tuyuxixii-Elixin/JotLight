@@ -45,6 +45,7 @@ func _process(_delta: float) -> void:
 			if station.visible and station.has_milk and not station.is_finished:
 				processing = true
 				break
+	motor.volume_db = [-18.0, -15.0, -13.0][maxi(0, game.current_phase - 1)]
 	update_loop(motor, processing)
 
 

@@ -14,6 +14,8 @@ static func capture(game) -> Dictionary:
 	var stage := "ready"
 	var data := {
 		"phase": game.current_phase, "rhythm": queue.rhythm,
+		"raw_score": game.raw_score, "rest_streak": game.rest_streak,
+		"violations": game.violations.duplicate(), "round_seconds": game.round_duration(),
 		"score": game.score, "cortisol": game.cortisol, "penalties": game.triggered_levels.duplicate(),
 		"time_left": game.time_left, "level_delivered": game.level_delivered,
 		"delivered": room.get_node("DeliveryWindow").delivered_count,
@@ -38,6 +40,12 @@ static func capture(game) -> Dictionary:
 		data.tutorial_page = game.level_briefing.get_node("AdvancedTutorial").page
 	elif is_instance_valid(game.level_transition) and game.level_transition.is_result:
 		stage = "result"
+		var sheet = game.level_transition
+		data.result_index = sheet.result_index
+		var clip: Dictionary = sheet.result_voice.playback_snapshot()
+		data.voice_time = clip.get("at", -1.0)
+	if stage in ["running", "result"]:
+		data.round_entry = game.round_entry.duplicate(true)
 	data.stage = stage
 	data.label = "第 %d 关 · %s" % [game.current_phase, STAGES[stage]]
 	if stage == "running":
@@ -56,8 +64,7 @@ static func capture(game) -> Dictionary:
 	data.player.rest_completed = pad.completed
 	var floor_art = room.get_node("WorkshopFloor")
 	data.floor = {
-		"mat_penalties": floor_art.mat_penalties, "tile_steps": floor_art.tile_steps,
-		"on_mat": floor_art.on_mat, "on_tile": floor_art.on_tile,
+		"tile_steps": floor_art.tile_steps, "on_tile": floor_art.on_tile,
 		"note": floor_art.note.text, "note_time": floor_art.note_time,
 	}
 	var voice = room.get_node("HUD/PhaseBroadcast")
@@ -65,10 +72,11 @@ static func capture(game) -> Dictionary:
 		"last_phase": voice.last_phase, "countdown": voice.countdown,
 		"warn_next": voice.warn_next, "rested": voice.rested,
 		"overload_reported": voice.overload_reported,
+		"interval": voice.interval, "prior_deliveries": voice.prior_deliveries,
 	}
 	data.machines = {}
 	for machine in room.get_tree().get_nodes_in_group("machines"):
-		if machine.visible and machine.state_index() != 0:
+		if machine.available and machine.state_index() != 0:
 			data.machines[machine.flavor] = machine.batch_snapshot()
 	return data
 
@@ -88,12 +96,54 @@ static func restore(game, data: Dictionary) -> void:
 
 	# 时间在原游戏中为三关合计。单独进入关卡时也要扣除前面整关的时间。
 	var level_end: float = game.LEVEL_ENDS[phase - 1]
-	var level_start: float = level_end + game.LEVEL_DURATION
-	game.time_left = clampf(float(data.get("time_left", level_start)), level_end, level_start)
+	var level_start: float = level_end + game.DURATIONS[phase - 1]
+	var remain := float(data.get("time_left", level_start))
+	if stage == "result":
+		remain = level_end
+	game.time_left = clampf(remain, level_end, level_start)
 	if phase > 1:
 		game.setup_level(phase)
 	screen.prepare_workshop(data.get("rhythm", true))
-	game.score = int(data.get("score", game.score))
+	restore_values(game, data, stage)
+	game.round_entry = data.get("round_entry", {}).duplicate(true)
+	game.update_score()
+
+	match stage:
+		"running":
+			game.phase_running = true
+			game.get_tree().paused = false
+			if not data.has("orders"):
+				game.order_manager.fill_orders()
+			game.start_round_music(game.round_duration() - game.level_time_left())
+		"practice":
+			game.start_practice()
+			game.practice_overlay.restore_step(data.get("practice", {}))
+			game.get_tree().paused = false
+		"briefing":
+			game.show_level_briefing()
+			var tutorial = game.level_briefing.get_node("AdvancedTutorial")
+			tutorial.show_page(clampi(int(data.get("tutorial_page", 0)), 0, tutorial.PAGES.size() - 1))
+		"result":
+			game.phase_running = true
+			var voice_time := float(data.get("voice_time", 0.0))
+			game.end_level(voice_time >= 0.0, int(data.get("result_index", 0)), maxf(0.0, voice_time))
+		_:
+			# 倒计时内读档也回到确认页，避免玩家尚未准备好就开始计时。
+			game.show_level_start()
+	game.update_hand()
+	game.update_quota()
+	game.refresh_acceptance()
+	game.update_display()
+	game.update_score()
+
+
+static func restore_values(game, data: Dictionary, stage: String) -> void:
+	var room = game.get_parent()
+	game.raw_score = int(data.get("raw_score", data.get("score", game.score)))
+	game.rest_streak = maxi(0, int(data.get("rest_streak", 0)))
+	for key in game.violations:
+		game.violations[key] = int(data.get("violations", {}).get(key, 0))
+	game.triggered_levels.clear()
 	game.cortisol = clampi(int(data.get("cortisol", game.cortisol)), 0, game.run_state.CORTISOL_LIMIT - 1)
 	var applied := PackedInt32Array(data.get("penalties", []))
 	for threshold in game.PENALTIES:
@@ -111,39 +161,14 @@ static func restore(game, data: Dictionary) -> void:
 	restore_player(room, data.get("player", {}))
 	var batches: Dictionary = data.get("machines", {})
 	for machine in room.get_tree().get_nodes_in_group("machines"):
-		if machine.visible and batches.has(machine.flavor):
+		if machine.available and batches.has(machine.flavor):
 			machine.restore_batch(batches[machine.flavor])
-
-	match stage:
-		"running":
-			game.phase_running = true
-			game.get_tree().paused = false
-			game.start_round_music(game.LEVEL_DURATION - game.level_time_left())
-		"practice":
-			game.start_practice()
-			game.practice_overlay.restore_step(data.get("practice", {}))
-			game.get_tree().paused = false
-		"briefing":
-			game.show_level_briefing()
-			var tutorial = game.level_briefing.get_node("AdvancedTutorial")
-			tutorial.show_page(clampi(int(data.get("tutorial_page", 0)), 0, tutorial.PAGES.size() - 1))
-		"result":
-			game.phase_running = true
-			game.end_level(false)
-		_:
-			# 倒计时内读档也回到确认页，避免玩家尚未准备好就开始计时。
-			game.show_level_start()
-	game.update_hand()
-	game.update_display()
-	game.update_score()
 
 
 static func restore_floor(game, room, data: Dictionary) -> void:
 	var floor_art = room.get_node("WorkshopFloor")
 	var saved: Dictionary = data.get("floor", {})
-	floor_art.mat_penalties = int(saved.get("mat_penalties", 0))
 	floor_art.tile_steps = int(saved.get("tile_steps", 0))
-	floor_art.on_mat = saved.get("on_mat", false)
 	floor_art.on_tile = saved.get("on_tile", false)
 	floor_art.note.text = saved.get("note", "")
 	floor_art.note_time = float(saved.get("note_time", 0.0))
@@ -151,6 +176,8 @@ static func restore_floor(game, room, data: Dictionary) -> void:
 	floor_art.queue_redraw()
 	var voice = room.get_node("HUD/PhaseBroadcast")
 	var radio: Dictionary = data.get("broadcast", {})
+	voice.interval = int(radio.get("interval", 0))
+	voice.prior_deliveries = int(radio.get("prior_deliveries", 0))
 	voice.last_phase = int(radio.get("last_phase", 0))
 	voice.countdown = float(radio.get("countdown", 0.0))
 	voice.warn_next = radio.get("warn_next", false)

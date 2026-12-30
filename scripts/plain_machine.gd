@@ -1,6 +1,8 @@
 extends Area2D
 const MachineStateVisuals = preload("res://scripts/machine_state_visuals.gd")
 var sign := TextureRect.new()
+var available := true
+var lock_label := Label.new()
 const SIGNS := {
 	"红枣": preload("res://assets/motion/sign_date.png"),
 	"鸡蛋": preload("res://assets/motion/sign_egg.png"),
@@ -44,8 +46,8 @@ const MACHINE_ART := {
 var status_box: Rect2
 var interaction_size: Vector2
 var layout_height := 0.0
-const MACHINE_HEIGHT := 126.0
-const UPPER_MACHINE_HEIGHT := 100.0
+const MACHINE_HEIGHT := 166.0
+const UPPER_MACHINE_HEIGHT := 162.0
 # 裁去各套原图的透明画布，统一可见机身的高度和落地点。
 const ART_BOUNDS := {
 	"原味": Rect2(0.211, 0.082, 0.635, 0.887),
@@ -68,7 +70,7 @@ var machine_side: String = "下方"
 
 @export var machine_color: Color = Color("#D8C7A3")
 @export var process_time: float = 3.0
-@export var pickup_time: float = 6.0
+@export var pickup_time: float = 7.0
 
 # 获取节点
 @onready var player = $"../Player"
@@ -192,9 +194,41 @@ func _ready() -> void:
 	sign.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sign.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	$MachineVisual.add_child(sign)
+	lock_label.size = Vector2(114, 29)
+	lock_label.position = Vector2(59, 86)
+	lock_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lock_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lock_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lock_label.add_theme_font_size_override("font_size", 15)
+	lock_label.add_theme_color_override("font_color", Color("eee5ca"))
+	var panel := StyleBoxFlat.new()
+	panel.bg_color = Color("1e2525df")
+	panel.set_corner_radius_all(4)
+	lock_label.add_theme_stylebox_override("normal", panel)
+	lock_label.hide()
+	$MachineVisual.add_child(lock_label)
 	refresh_layout()
 	$MachineVisual.draw.connect(draw_status)
 	reset_machine()
+
+
+# 未开放工位仍占据地面，关闭交互和机器进程，保留清晰的启用轮次标记。
+func configure_round(phase: int) -> void:
+	var unlock := 3 if flavor == "红枣" else (2 if flavor in ["香蕉", "巧克力"] else 1)
+	available = phase >= unlock
+	pickup_time = 7.0 if phase == 1 else 3.0
+	$PickupTimer.wait_time = pickup_time
+	$MachineVisual.modulate = Color.WHITE if available else Color("abb4b8b8")
+	lock_label.text = "第 %d 轮开放" % unlock
+	lock_label.visible = not available
+	if not available:
+		player_near = false
+		prompt.hide()
+	# Area2D禁用进程会连同底座退出物理空间，单独禁用输入和监测。
+	set_process(available)
+	set_process_unhandled_input(available)
+	monitoring = available
+	$MachineVisual.queue_redraw()
 
 
 func place_station(at: Vector2, facing: String, height: float, offset := Vector2.ZERO) -> void:
@@ -224,13 +258,13 @@ func refresh_layout() -> void:
 	detector.shape = shape
 	if uniform_sign:
 		var art := machine_art_rect(active_texture())
-		sign.size = Vector2(56, 56)
+		sign.size = Vector2(62, 62)
 		sign.position = Vector2(art.position.x - sign.size.x - 12, art.position.y + (art.size.y - sign.size.y) * 0.5)
 	$MachineVisual.queue_redraw()
 
 
 func _on_body_entered(body: Node2D) -> void:
-	if body == player:
+	if body == player and available:
 		player_near = true
 		update_prompt()
 
@@ -243,7 +277,7 @@ func _on_body_exited(body: Node2D) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not player_near or overloaded: return
+	if not available or not player_near or overloaded: return
 	if event.is_action_released("interact") and charging:
 		# 短按投料也允许重新按住，避免把普通投料当成失败。
 		if charge_start - $ProcessTimer.time_left < 0.28:
@@ -300,6 +334,8 @@ func _on_overload() -> void:
 	# 机器过载增加皮质醇
 	var game = $"../GameManager"
 	game.workshop_sounds.play_effect("alarm")
+	if game.phase_running:
+		game.violations.overload += 1
 	game.change_cortisol(10)
 	if game.phase_running and game.current_phase == 2:
 		$"../HUD/PhaseBroadcast".first_overload()
@@ -397,7 +433,7 @@ func update_prompt() -> void:
 		prompt.text = "按住 E 投料" if method == HOLD else "[E] 投料"
 
 func hit_test(point: Vector2) -> bool:
-	if not visible:
+	if not visible or not available:
 		return false
 	var art := machine_art_rect(active_texture())
 	var area := Rect2($MachineVisual.global_position + art.position, art.size)
@@ -472,8 +508,12 @@ func update_machine_position() -> void:
 	$MachineVisual.size = Vector2(232, height)
 	$MachineVisual.position = foot - Vector2(116, height)
 	status_box = Rect2(50, height - 8, 132, 31)
+	if machine_side == "左侧":
+		status_box.position.x = 42
+	elif machine_side == "下方" and flavor == "红枣":
+		status_box.position = Vector2(174, height - 72)
 	if machine_side == "上方" and art_offset != Vector2.ZERO:
-		status_box.position = Vector2(145, height - 110)
+		status_box.position = Vector2(164, height - 110)
 	prompt.add_theme_font_size_override("font_size",15)
 	prompt.add_theme_constant_override("line_spacing",0)
 	prompt.size = status_box.size

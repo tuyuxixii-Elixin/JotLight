@@ -9,7 +9,7 @@ const Cue = preload("res://scripts/cue.gd")
 const ProductionStory = preload("res://scripts/production_story.gd")
 const EndingDialogue = preload("res://scripts/ending_dialogue.gd")
 const Audio = preload("res://scripts/game_audio.gd")
-const RESULT_CLIPS := ["", "stage_two_notice", "stage_two_result", "production_end"]
+const Props = preload("res://scripts/props.gd")
 const COUNTDOWN_SECONDS := 3
 const GREEN := Color("204a3b")
 const RED := Color("933323")
@@ -19,7 +19,6 @@ var level := 1
 var duration: int
 var order_seconds: int
 var order_total: int
-var max_orders: int
 var practice_completed := false
 var is_result := false
 var play_stage_notice := false
@@ -35,8 +34,17 @@ var countdown_number: Label
 var countdown_cue: Cue
 var accepted := false
 var result_voice: GoatVoice
-var spoken_note := false
-var notice_started := false
+var result_index := 0
+var voice_time := 0.0
+var required_orders: int
+var violations: Dictionary = {}
+var pressure: int
+var lines: Array = []
+var dialogue: Control
+var rule_paper: Control
+var page_number: Label
+var note: TextureRect
+var passed := false
 
 
 func _ready() -> void:
@@ -90,87 +98,168 @@ func action_button(node_name: String, words: String, action: Callable) -> Button
 
 
 func show_confirmation() -> void:
-	line_of_text("编号 059   ·   生产考核", 148, 34, 20, GREEN)
-	line_of_text("第 %d 关" % level, 184, 68, 43)
-	line_of_text("本关 %d 秒   ·   最多同时 %d 单" % [duration, max_orders if max_orders > 0 else level], 255, 37, 21, GREEN)
-	line_of_text("共 %d 单 · 每单限时 %d 秒" % [order_total, order_seconds], 295, 37, 21, RED)
-	match level:
-		1:
-			line_of_text("三台机器与 Q 打翻练习已完成" if practice_completed else "按订单口味选择对应的机器。", 335, 31, 19)
-			line_of_text("绿灯亮后，6 秒内按 E 取走成品。", 366, 31, 19)
-			show_linmo(ProductionStory.OPENING_THOUGHT)
-		2:
-			line_of_text("新机器、冲刺与休息练习已完成" if practice_completed else "巧克力机和红枣机已开放。", 349, 31, 19)
-			line_of_text("移动时按 Shift 冲刺，避开绿垫。", 382, 31, 19)
-		3:
-			line_of_text("订单陆续送达，超时会提高皮质醇。", 349, 31, 19)
-			line_of_text("棕垫上长按空格，每 5 秒皮质醇降低 15。", 382, 31, 18)
-	line_of_text("确认后倒数 %d 秒，随后开始计时。" % COUNTDOWN_SECONDS, 436, 34, 17, GREEN)
-	begin_button = action_button("BeginLevel", "开始第 %d 关" % level, start_countdown)
+	var shade := confirmation_card.get_parent()
+	confirmation_card.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	confirmation_card.position = Vector2(649, 1)
+	var rule_script := "res://scripts/rule_paper.gd"
+	if ResourceLoader.exists(rule_script):
+		rule_paper = load(rule_script).place(shade, Rect2(143, 56, 435, 604), level)
+	line_of_text("丰饶牧场   /   编号 059", 147, 34, 20, GREEN)
+	line_of_text("第 %d 轮考核" % level, 188, 50, 34)
+	line_of_text("有效交付至少 %d 单" % required_orders, 253, 41, 26, RED)
+	line_of_text("限时 %d 秒   ·   最多同时 %d 单" % [duration, level], 298, 37, 20, GREEN)
+	line_of_text("共 %d 单   ·   每单限时 %d 秒" % [order_total, order_seconds], 333, 33, 18)
+	var equipment := [
+		"原味、鸡蛋机开放，绿灯后 7 秒内取走。",
+		"新增香蕉、巧克力机，绿灯后 3 秒内取走。",
+		"红枣机开放，绿灯后 3 秒内取走。",
+	]
+	line_of_text(equipment[level - 1], 378, 34, 17)
+	var hints := [
+		"正式考核按 Q 丢弃，每瓶扣 3 分。",
+		"绿色休息区空手休息满 5 秒扣 3 分。",
+		"皮质醇 ≥60 暂停验收，空手休息可恢复。",
+	]
+	line_of_text(hints[level - 1], 418, 32, 17, RED)
+	begin_button = action_button("BeginLevel", "确认并开始第 %d 轮" % level, start_countdown)
+	line_of_text("倒数 3 秒后正式计时", 554, 34, 18, GREEN)
+	if rule_paper == null:
+		confirmation_card.position.x = 396
 
 
 func show_result() -> void:
+	passed = completed_orders >= required_orders
 	var opening_score: int = get_node("/root/RunState").START_SCORE
-	show_linmo(ProductionStory.result_thought(level, score, opening_score))
-	if level < 3:
-		line_of_text("第 %d 关结束" % level, 147, 43, 29, GREEN)
-		UI.image(confirmation_card, "icon_merit", Rect2(214, 191, 60, 60))
-		line_of_text("累计评优分", 252, 35, 24, GREEN)
-		line_of_text(str(score), 286, 59, 53)
-		if level == 2:
-			story_line("PhaseRecord", ProductionStory.SECOND_ROUND_RECORD, 345, 29, 16, GREEN)
-			story_line("AzeNote", ProductionStory.AZE_NOTE, 403, 32, 17, GREEN)
-		next_button = action_button("NextLevel", "进入第 %d 关" % (level + 1), accept_result)
-	else:
-		line_of_text("第 %d 关   ·   交付记录" % level, 151, 42, 24, GREEN)
-		UI.image(confirmation_card, "icon_hourglass", Rect2(216, 197, 56, 56))
-		line_of_text("本日考核结束", 265, 62, 35)
-		line_of_text("本关完成 %d 单" % completed_orders, 332, 54, 36, GREEN)
-		line_of_text("本关超时 %d 单" % failed_orders, 385, 33, 20)
-		next_button = action_button("NextLevel", "查看本日定级", accept_result)
-	var notice_title := line_of_text("山羊广播", 545, 18, 15, GREEN)
-	var notice := story_line("ResultNotice", ProductionStory.RESULT_NOTICES[level], 563, 62, 17, GREEN)
-	# 右下纸面有原画蹄印，广播只占印章左边。
-	notice_title.size.x = 286
-	notice.size.x = 286
+	lines = ProductionStory.result_lines(level, score, opening_score, passed)
+	result_index = clampi(result_index, 0, lines.size() - 1)
+	result_voice = GoatVoice.new()
+	add_child(result_voice)
 	if play_stage_notice:
 		Audio.effect(self, "01_paper_flip")
-		result_voice = GoatVoice.new()
-		add_child(result_voice)
-		result_voice.finished.connect(advance_result_dialogue)
-		var linmo := ProductionStory.thought_voice(level, score, opening_score)
-		if result_voice.speak(linmo) <= 0.0:
-			advance_result_dialogue()
-
-
-func show_linmo(words: String) -> void:
-	confirmation_card.scale = Vector2(0.77, 0.77)
-	var dialogue := EndingDialogue.new("林默", words)
-	dialogue.name = "LinmoDialogue"
-	var shade := confirmation_card.get_parent()
-	var previous := shade.get_node_or_null("LinmoDialogue")
-	if previous:
-		shade.remove_child(previous)
-		previous.queue_free()
+		if result_index == 0 and voice_time <= 0.0:
+			Audio.effect(self, "12_access" if passed else "05_locked", -18.0)
+	confirmation_card.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	confirmation_card.scale = Vector2(0.79, 0.79)
+	var verdict := "第 %d 轮生产记录" % level if passed else ("考核失败" if level == 3 else "第 %d 轮未通过" % level)
+	line_of_text(verdict, 145, 43, 28, GREEN if passed else RED)
+	line_of_text("累计预估定级", 196, 32, 21, GREEN)
+	var reading := line_of_text("%.2f" % float(score), 228, 62, 52)
+	if level == 2 and play_stage_notice and not get_node("/root/RunState").get("reduce_flashes"):
+		var blink := reading.create_tween()
+		blink.tween_property(reading, "modulate:a", 0.52, 0.12)
+		blink.tween_property(reading, "modulate:a", 1.0, 0.20)
+	line_of_text("有效交付  %d / %d   ·   皮质醇  %d" % [completed_orders, required_orders, pressure], 297, 35, 21, GREEN)
+	line_of_text("超时 %d    错单 %d    过载 %d" % [failed_orders, violations.get("wrong", 0), violations.get("overload", 0)], 333, 32, 19)
+	line_of_text("丢弃 %d    非生产行为 %d" % [violations.get("discard", 0), violations.get("rest", 0)], 364, 30, 18)
+	var assessment := ["生产表现良好，请继续保持。", "检测到产出波动，请加强自我管理。", "本日生产考核结束，等待最终校准。"][level-1] as String
+	if not passed:
+		assessment = "还差 %d 单，重新考核只重置本轮。" % (required_orders - completed_orders)
+	story_line("ResultNotice", assessment, 401, 33, 19, GREEN if passed else RED)
+	if level == 2 and passed:
+		story_line("PhaseRecord", "阶段数据不得用于正式定级", 440, 29, 17, RED)
+		story_line("Calibration", "最终校准    待执行", 470, 29, 17, RED)
+	make_stamp()
+	if not passed:
+		next_button = action_button("RetryLevel", "重玩本关", accept_result)
+		next_button.position = Vector2(70, 473)
+		next_button.size.x = 174
+		var title := action_button("ReturnTitle", "返回标题", return_title)
+		title.position = Vector2(246, 473)
+		title.size.x = 174
+		next_button.grab_focus()
 	else:
-		confirmation_card.position += Vector2(229, 0)
+		next_button = action_button("NextLevel", "继续", accept_result)
+		next_button.reparent(confirmation_card.get_parent(), false)
+		next_button.size = Vector2(207, 55)
+		next_button.position = Vector2(990, 14)
+		next_button.add_theme_font_size_override("font_size", 20)
+		page_number = Label.new()
+		confirmation_card.get_parent().add_child(page_number)
+		UI.ink(page_number, Rect2(880, 19, 108, 38), 17)
+		page_number.add_theme_color_override("font_color", Color("f5ddab"))
+		next_button.grab_focus()
+	show_dialogue(play_stage_notice, voice_time)
+
+
+func make_stamp() -> void:
+	var stamp := Label.new()
+	stamp.name = "Verdict"
+	confirmation_card.add_child(stamp)
+	stamp.text = "通 过" if passed else "未通过"
+	UI.ink(stamp, Rect2(111, 548, 184, 52), 26)
+	var ink := GREEN if passed else RED
+	var frame := StyleBoxFlat.new()
+	frame.draw_center = false
+	frame.set_border_width_all(3)
+	frame.set_corner_radius_all(4)
+	frame.border_color = ink
+	stamp.add_theme_stylebox_override("normal", frame)
+	stamp.add_theme_color_override("font_color", ink)
+	stamp.pivot_offset = stamp.size / 2
+	stamp.rotation = -0.07
+	if play_stage_notice:
+		stamp.scale = Vector2.ONE * 1.27
+		stamp.create_tween().tween_property(stamp, "scale", Vector2.ONE, 0.19).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func show_dialogue(with_audio := true, offset := 0.0) -> void:
+	var shade := confirmation_card.get_parent()
+	if is_instance_valid(dialogue):
+		shade.remove_child(dialogue)
+		dialogue.queue_free()
+	result_voice.stop()
+	var line: Array = lines[result_index]
+	var linmo: bool = line[0] == "林默"
+	confirmation_card.position = Vector2(576 if linmo else 317, 1)
+	dialogue = EndingDialogue.new(line[0], line[1])
+	dialogue.name = "LinmoDialogue" if linmo else "JudgeDialogue"
 	shade.add_child(dialogue)
+	if level == 2 and result_index == 2:
+		note = TextureRect.new()
+		note.name = "AzeNote"
+		note.texture = Props.get_art("note_book_front")
+		note.texture_filter = Control.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		note.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		note.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		note.size = Vector2(279, 340)
+		note.position = Vector2(961, 127)
+		note.pivot_offset = note.size * 0.5
+		note.rotation = 0.075
+		shade.add_child(note)
+		shade.move_child(note,dialogue.get_index())
+		if with_audio and offset < 0.1:
+			Audio.effect(self, "01_paper_flip", -16)
+			var lift := note.create_tween().set_parallel().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+			lift.tween_property(note,"position:y",note.position.y,0.38).from(note.position.y + 38)
+			lift.tween_property(note,"rotation",note.rotation,0.38).from(-0.05)
+	elif is_instance_valid(note):
+		note.hide()
+		note.queue_free()
+		note = null
+	if passed:
+		page_number.text = "%d / %d" % [result_index + 1, lines.size()]
+		next_button.text = "继续" if result_index + 1 < lines.size() else ("进入第 %d 轮" % (level + 1) if level < 3 else "查看本日定级")
+	if with_audio and not str(line[2]).is_empty():
+		result_voice.speak(line[2], offset)
+	elif with_audio and offset <= 0.0 and level == 2 and result_index == 3:
+		Audio.effect(self, "01_writing", -16.0)
 
 
-func advance_result_dialogue() -> void:
-	if notice_started:
+func return_title() -> void:
+	if accepted:
 		return
-	if level == 2 and not spoken_note:
-		spoken_note = true
-		show_linmo("阿泽说，别信他们说的达标……")
-		if result_voice.speak("linmo_14") > 0.0:
-			return
-	notice_started = true
-	result_voice.speak(RESULT_CLIPS[level])
+	accepted = true
+	stop_result_voice()
+	get_node("/root/RunState").records.travel({"kind": "title", "data": {}})
 
 
 func accept_result() -> void:
 	if accepted:
+		return
+	if result_index + 1 < lines.size():
+		result_index += 1
+		show_dialogue()
 		return
 	accepted = true
 	next_button.disabled = true
@@ -188,9 +277,8 @@ func start_countdown() -> void:
 	accepted = true
 	begin_button.disabled = true
 	confirmation_card.hide()
-	var dialogue := confirmation_card.get_parent().get_node_or_null("LinmoDialogue")
-	if dialogue:
-		dialogue.hide()
+	if is_instance_valid(rule_paper):
+		rule_paper.hide()
 	countdown_card = UI.image(confirmation_card.get_parent(), "label", Rect2(0, 0, 510, 118))
 	countdown_card.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
 	countdown_number = Label.new()

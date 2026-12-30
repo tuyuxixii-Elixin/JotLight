@@ -6,13 +6,14 @@ const SCENES := {
 	"exam": "res://scenes/workroom.tscn", "ending": "res://scenes/ending.tscn",
 }
 const FLAGS := ["from_prologue", "ate_fodder", "has_bell", "has_wool", "specimen",
-	"tile_clue", "workshop_tutorial_seen"]
+	"tile_clue", "workshop_tutorial_seen", "exam_failed"]
 const NUMBERS := ["estimated_score", "cortisol", "retry_mode"]
 const FORMAT := 1
 const CHAPTERS := ["深夜回忆", "宿舍调查", "第一关 · 初次上工", "第二关 · 新增工位",
 	"第三关 · 最后冲刺", "本日定级"]
 var state
 var loading := false
+var reviewing := false
 var directory := "user://records/"
 var settings := ConfigFile.new()
 var message := ""
@@ -20,8 +21,8 @@ var message := ""
 
 func _init(owner_node: Node) -> void:
 	state = owner_node
-	if DisplayServer.get_name() == "headless":
-		directory = "user://test_records/"
+	if DisplayServer.get_name() == "headless" or ("--capture" in OS.get_cmdline_user_args() and OS.has_feature("editor")):
+		directory = "res://.godot/test_records/"
 	DirAccess.make_dir_recursive_absolute(directory)
 	settings.load(directory + "preferences.cfg")
 
@@ -114,7 +115,7 @@ func save_slot(index: int) -> bool:
 
 
 func remember_chapter(index: int) -> void:
-	if loading or index < 1 or index > 4:
+	if loading or reviewing or index < 1 or index > 4:
 		return
 	var record := snapshot()
 	if record.is_empty():
@@ -132,8 +133,10 @@ func chapter(index: int) -> Dictionary:
 	var saved := _read("chapter_%d" % (index - 1))
 	if not saved.is_empty() or index == 5:
 		return saved
-	return {"kind": "exam", "data": {"phase":index - 1, "chapter_start":true,
-		"score":state.START_SCORE + 15 * (index - 2), "cortisol":15, "rhythm":true}}
+	return {"kind": "exam", "run":{"has_bell":true, "has_wool":true, "from_prologue":true},
+		"data": {"phase":index - 1, "chapter_start":true, "delivered":[0,5,13][index-2],
+		"penalties":[[],[30],[30,60]][index-2],
+		"score":[state.START_SCORE, 45, 59][index - 2], "cortisol":15, "rhythm":true}}
 
 
 func describe(record: Dictionary) -> String:
@@ -152,6 +155,7 @@ func travel(record: Dictionary) -> void:
 		loading = false
 		state.menu.notice("场景读取失败，请重新选择。")
 		return
+	reviewing = record.get("review_jump", false)
 	state.menu.dismiss(false)
 	state.soundtrack.stop()
 	state.soundtrack.dialogue_paused = false
@@ -163,6 +167,7 @@ func travel(record: Dictionary) -> void:
 	_apply_run(record.get("run", {}))
 	var data: Dictionary = record.get("data", {})
 	if not data.is_empty():
+		if reviewing: data["review_jump"] = true
 		target().restore_menu_snapshot(data)
 	loading = false
 

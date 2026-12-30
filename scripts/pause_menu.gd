@@ -7,6 +7,7 @@ const BUTTON := Rect2(1210, 10, 60, 60)
 var gear := Button.new()
 var sheet := ColorRect.new()
 var book := Book.new()
+var bag := preload("res://scripts/field_bag.gd").new()
 var previous_focus: Control
 var was_paused := false
 var suspended: Array[Node] = []
@@ -15,6 +16,9 @@ var volume := 100
 var records
 var owner_state
 var opening: Tween
+var jump: Button
+var zoom: Button
+const JUMP_HIT := Rect2(7,669,55,33)
 
 
 func _ready() -> void:
@@ -29,12 +33,11 @@ func _ready() -> void:
 	add_child(sheet)
 	book.name = "Handbook"
 	book.host = self
-	book.position = Vector2(165, 79)
 	book.size = Vector2(950, 562)
 	book.pivot_offset = book.size / 2
 	sheet.add_child(book)
+	book.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
 	gear.name = "Settings"
-	gear.position = BUTTON.position
 	gear.size = BUTTON.size
 	gear.focus_mode = Control.FOCUS_NONE
 	gear.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -45,7 +48,28 @@ func _ready() -> void:
 	gear.mouse_exited.connect(gear.queue_redraw)
 	gear.pressed.connect(toggle)
 	add_child(gear)
+	gear.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	gear.offset_left = -70
+	gear.offset_right = -10
+	gear.offset_top = 10
+	gear.offset_bottom = 70
+	if OS.has_feature("editor") and OS.is_debug_build() and not "--no-review" in OS.get_cmdline_user_args():
+		jump = Button.new()
+		jump.name = "SceneJump"
+		jump.position = JUMP_HIT.position
+		jump.size = JUMP_HIT.size
+		jump.focus_mode = Control.FOCUS_NONE
+		jump.text = "调试"
+		jump.tooltip_text = "F8   场次与进度跳转"
+		jump.add_theme_font_size_override("font_size",15)
+		jump.add_theme_color_override("font_color",Color("eed49a"))
+		jump.add_theme_stylebox_override("normal",GearArt.box(Color("102925df"),Color("c69f5baf"),1,7))
+		jump.add_theme_stylebox_override("hover",GearArt.box(Color("326353"),GearArt.GOLD,1,7))
+		jump.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		jump.pressed.connect(show_jump)
+		add_child(jump)
 	gear.tooltip_text = "设置与暂停  ·  Esc"
+	bag.attach(self)
 	volume = clampi(int(records.settings.get_value("game", "volume", 100)), 0, 100)
 	apply_volume(volume)
 	if records.settings.has_section_key("game", "fullscreen") and DisplayServer.get_name() != "headless":
@@ -53,21 +77,42 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
-	gear.visible = not records.loading and not records.location().is_empty()
+	gear.visible = not records.loading and not records.location().is_empty() and not is_instance_valid(zoom)
+	if jump: jump.visible = gear.visible and not sheet.visible
+	bag.sync()
 
 
 func blocks_input(event: InputEvent) -> bool:
 	if sheet.visible or records.loading:
 		return true
-	return gear.visible and event is InputEventMouse and BUTTON.has_point(event.position)
+	if event is InputEventMouse:
+		if bag.opener.visible and bag.opener.get_global_rect().has_point(event.position): return true
+		return (gear.visible and gear.get_global_rect().has_point(event.position)) or (jump != null and jump.visible and jump.get_global_rect().has_point(event.position))
+	return false
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and not records.loading:
+		if event.keycode == KEY_B and (bag.visible or (not sheet.visible and bag.permitted())):
+			get_viewport().set_input_as_handled()
+			bag.toggle()
+			return
+		if event.keycode == KEY_L and (not sheet.visible or bag.visible) and bag.can_light():
+			get_viewport().set_input_as_handled()
+			if bag.visible: dismiss()
+			records.target().toggle_lamp()
+			return
+	if jump and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F8:
+		get_viewport().set_input_as_handled()
+		show_jump()
+		return
 	if not event.is_action_pressed("ui_cancel") or records.loading:
 		return
 	if sheet.visible:
 		get_viewport().set_input_as_handled()
-		if book.confirming:
+		if is_instance_valid(zoom):
+			close_zoom()
+		elif not bag.visible and book.confirming:
 			book.cancel_confirmation()
 		else:
 			dismiss()
@@ -79,6 +124,37 @@ func _input(event: InputEvent) -> void:
 		return
 	get_viewport().set_input_as_handled()
 	open()
+
+
+func show_jump() -> void:
+	if records.loading or not jump or is_instance_valid(zoom) or records.location().is_empty(): return
+	if bag.visible: dismiss()
+	if sheet.visible and book.debug_open:
+		dismiss()
+		return
+	if not sheet.visible: open()
+	book.show_debug()
+
+
+func enlarge(idx: int) -> void:
+	if is_instance_valid(zoom): return
+	zoom = Button.new()
+	zoom.name = "ReadPaper"
+	sheet.add_child(zoom)
+	zoom.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for key in ["normal","pressed","hover","focus"]:
+		zoom.add_theme_stylebox_override(key,GearArt.box(Color("090f10ee")))
+	Book.Paper.place(zoom,Rect2(395,4,490,674),idx)
+	book.words(zoom,"点击纸面或按 Esc 收起",Rect2(300,675,680,38),18,GearArt.GOLD,true)
+	zoom.pressed.connect(close_zoom)
+	zoom.grab_focus()
+
+
+func close_zoom() -> void:
+	if not is_instance_valid(zoom): return
+	zoom.hide()
+	zoom.queue_free()
+	zoom = null
 
 
 func toggle() -> void:
@@ -98,7 +174,7 @@ func _suspend_overlays(node: Node) -> void:
 		_suspend_overlays(child)
 
 
-func open() -> void:
+func open(show_bag := false) -> void:
 	if sheet.visible or records.loading or records.location().is_empty():
 		return
 	was_paused = get_tree().paused
@@ -108,8 +184,13 @@ func open() -> void:
 	_suspend_overlays(get_tree().current_scene)
 	get_tree().paused = true
 	sheet.show()
-	gear.tooltip_text = "合上手册  ·  Esc"
+	bag.opener.hide()
+	gear.tooltip_text = "收起背包  ·  B" if show_bag else "合上手册  ·  Esc"
 	gear.queue_redraw()
+	book.visible = not show_bag
+	if show_bag:
+		bag.open()
+		return
 	book.open()
 	book.scale = Vector2(0.975, 0.975)
 	book.modulate.a = 0.70
@@ -121,8 +202,10 @@ func open() -> void:
 func dismiss(resume := true) -> void:
 	if not sheet.visible:
 		return
+	close_zoom()
 	if opening:
 		opening.kill()
+	bag.hide()
 	sheet.hide()
 	gear.tooltip_text = "设置与暂停  ·  Esc"
 	gear.queue_redraw()

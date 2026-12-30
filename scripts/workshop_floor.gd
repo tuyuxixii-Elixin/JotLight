@@ -1,20 +1,16 @@
 extends NavigationRegion2D
 const FLOOR := preload("res://assets/feishu/sc_workshop_floor.png")
 const LevelArt = preload("res://scripts/workshop_level_art.gd")
-const MAT_PENALTY_LIMIT := 3
-const ADVANCED_MACHINE_HEIGHT := 150.0
+const ADVANCED_MACHINE_HEIGHT := 184.0
+const TOP_HEIGHT := 168.0
 
-# 与左侧休息垫独立。扣分数值由美术和关卡试玩后可在检查器调节。
-@export_range(0, 10) var mat_penalty := 5
-@export var warning_mat := Rect2(710, 492, 100, 66)
+# 绿区就是隔间的休息垫，扣分由 RestPad 的整段计时结算。
 @export var loose_tile := Rect2(735, 630, 60, 60)
 @onready var player = $"../Player"
 @onready var game = $"../GameManager"
 @onready var note: Label = $"../HUD/FloorNote"
 @onready var state = get_node("/root/RunState")
 var tile_steps := 0
-var mat_penalties := 0
-var on_mat := false
 var on_tile := false
 var note_time := 0.0
 var floor_texture: Texture2D = FLOOR
@@ -34,26 +30,24 @@ func _ready() -> void:
 
 
 func open_advanced_layout() -> void:
-	$"../Island".position = Vector2(760, 319)
-	milk_source.position = Vector2(640, 201)
-	delivery.position = Vector2(880, 201)
+	$"../Island".position = Vector2(760, 339)
+	milk_source.position = Vector2(640, 221)
+	delivery.position = Vector2(880, 221)
 	$"../PlainMachine".place_station(Vector2(480, 580), "上方", ADVANCED_MACHINE_HEIGHT)
 	$"../EggMachine".place_station(Vector2(1040, 580), "上方", ADVANCED_MACHINE_HEIGHT)
 	$"../BananaMachine".place_station(Vector2(1100, 360), "左侧", ADVANCED_MACHINE_HEIGHT)
 	# 上排让出顶部订单栏，仍从下方投料和取货。
-	$"../ChocolateMachine".place_station(Vector2(448, 232), "下方", ADVANCED_MACHINE_HEIGHT, Vector2(0, 8))
+	$"../ChocolateMachine".place_station(Vector2(464, 252), "下方", TOP_HEIGHT, Vector2(0, 8))
 	# 红枣机与岛台相隔 40 像素，恰好等于导航直径。让出底座前沿，
 	# 并把站位移到通道中心，保持图像位置及另外两个交互区不变。
 	var date_machine = $"../RedDateMachine"
-	date_machine.place_station(Vector2(760, 221), "下方", ADVANCED_MACHINE_HEIGHT, Vector2(0, 19))
+	date_machine.place_station(Vector2(760, 241), "下方", TOP_HEIGHT, Vector2(0, 19))
 	var base: CollisionShape2D = date_machine.get_node("MachineBody/BodyShape")
 	base.shape.size.y -= 8.0
 	base.get_parent().position.y -= 4.0
 	player.stop_walk()
 	$"../FirstOrderRoute".destination = null
 	rebuild_navigation(true)
-	# 换关时垫子可能出现在脚下，离开后重新踩入才算一次。
-	on_mat = warning_mat.has_point(player.global_position)
 
 
 func apply_level_art(level: int) -> void:
@@ -66,6 +60,8 @@ func apply_level_art(level: int) -> void:
 	for station: String in LevelArt.MIXERS:
 		LevelArt.apply_machine(get_node("../" + station), level, LevelArt.MIXERS[station])
 	art_level = level
+	$"../RestPad".refresh_zone()
+	self_modulate = Color("c3d6dc") if level == 2 else Color("dab3a2")
 	queue_redraw()
 
 
@@ -108,10 +104,6 @@ func corners(r: Rect2) -> PackedVector2Array:
 	return PackedVector2Array([r.position,Vector2(r.end.x,r.position.y),r.end,Vector2(r.position.x,r.end.y)])
 
 
-func mat_active() -> bool:
-	return game.current_phase >= 2
-
-
 func _physics_process(delta: float) -> void:
 	if game.game_finished:
 		note.hide()
@@ -122,15 +114,7 @@ func _physics_process(delta: float) -> void:
 	if not game.phase_running:
 		return
 	var feet: Vector2 = player.global_position
-	var touched := mat_active() and warning_mat.has_point(feet)
-	if touched and not on_mat and mat_penalties < MAT_PENALTY_LIMIT:
-		mat_penalties += 1
-		var before: int = game.score
-		game.score = maxi(0,before-mat_penalty)
-		game.update_score()
-		notify_player("触碰绿色地垫    评优分 −%d    （%d/%d）" % [before-game.score,mat_penalties,MAT_PENALTY_LIMIT])
-	on_mat = touched
-	var inside := mat_active() and loose_tile.has_point(feet)
+	var inside: bool = game.current_phase >= 2 and loose_tile.has_point(feet)
 	if inside and not on_tile and tile_steps < 3:
 		tile_steps += 1
 		queue_redraw()
@@ -182,15 +166,9 @@ func _draw() -> void:
 		draw_floor_region(Rect2(x-1,78+(y-170)*447.0/355,84,h*447.0/355),Rect2(x-82,y,84,h))
 	draw_floor_region(Rect2(125, 250, 80, 88), Rect2(125, 377, 80, 70))
 	draw_floor_region(Rect2(364,524,81,76),Rect2(446,524,81,76))
-	if mat_active():
-		draw_rect(warning_mat,Color("276143"))
-		draw_rect(warning_mat.grow(-4),Color("a2c987"),false,2)
-		for i in 6:
-			var pt := warning_mat.position + Vector2(warning_mat.size.x * (i + 1) / 7.0, 9)
-			draw_line(pt,pt+Vector2(0,48),Color("57895e"),5)
-	else:
+	if game.current_phase < 2:
 		return
-	draw_floor_region(loose_tile,Rect2(365,525,80,75),Color("bcffc3"))
+	draw_floor_region(loose_tile,Rect2(365,525,80,75),Color("e9d1af"))
 	draw_rect(loose_tile,Color("203e33"),false,2)
 	draw_line(loose_tile.position+Vector2(5,3),loose_tile.position+Vector2(54,3),Color("8fa483"),2)
 	if tile_steps >= 2:

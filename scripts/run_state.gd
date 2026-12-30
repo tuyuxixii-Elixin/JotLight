@@ -1,10 +1,10 @@
 extends Node
 
-# 最终定级按本日累计评优分分流，皮质醇超标优先判失败。
+# 各轮只按有效交付量判定。生产预估值不决定公示分或结局。
 const FINAL_SCORE := 59
-const SPECIMEN_SCORE := 86
+const EXCELLENT_LINE := 85
 const SCORE_LIMIT := 100
-const START_SCORE := 34
+const START_SCORE := 35
 const CORTISOL_LIMIT := 100
 
 # 序章状态和结算快照。生产过程的实时数值由 GameManager 维护。
@@ -15,6 +15,8 @@ var has_wool := false
 var estimated_score := START_SCORE
 var cortisol := 15
 var specimen := false
+var exam_failed := false
+var reduce_flashes := false
 var tile_clue := false
 var retry_mode := -1
 var workshop_tutorial_seen := false
@@ -25,8 +27,11 @@ var soundtrack := preload("res://scripts/game_audio.gd").new()
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	ThemeDB.fallback_font = preload("res://assets/fonts/shiver.tres")
+	add_child(preload("res://scripts/night_light.gd").new())
 	add_child(soundtrack)
 	records = preload("res://scripts/progress_store.gd").new(self)
+	reduce_flashes = bool(records.settings.get_value("game", "reduce_flashes", false))
 	menu = preload("res://scripts/pause_menu.gd").new()
 	menu.name = "PauseMenu"
 	add_child(menu)
@@ -64,6 +69,7 @@ func reset_run() -> void:
 	estimated_score = START_SCORE
 	cortisol = 15
 	specimen = false
+	exam_failed = false
 	tile_clue = false
 	retry_mode = -1
 
@@ -84,11 +90,12 @@ func prepare_exam_retry() -> void:
 		reset_run()
 
 
-func record_result(points: int, pressure: int) -> void:
+func record_result(points: int, pressure: int, failed := false) -> void:
 	estimated_score = clampi(points, 0, SCORE_LIMIT)
-	cortisol = pressure
-	specimen = not is_exam_failed() and estimated_score >= SPECIMEN_SCORE
+	cortisol = clampi(pressure, 0, CORTISOL_LIMIT)
+	specimen = cortisol >= CORTISOL_LIMIT
+	exam_failed = failed and not specimen
 
 
 func is_exam_failed() -> bool:
-	return cortisol >= CORTISOL_LIMIT or estimated_score < FINAL_SCORE
+	return exam_failed

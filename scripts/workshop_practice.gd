@@ -98,7 +98,7 @@ func _physics_process(_delta: float) -> void:
 		sprint_ready = true
 	if sprint_ready and player.boost_left > 0 and player.get_real_velocity().length_squared() > player.speed * player.speed:
 		step = Step.REST
-		show_step(total_steps, "休息", "站上左侧棕垫，长按空格 5 秒")
+		show_step(total_steps, "休息", "空手站上左侧绿垫，按空格 5 秒")
 	elif pad.player_near:
 		detail.text = "在垫上移动并按 Shift，试一次冲刺"
 	elif player.cooldown > 0:
@@ -125,4 +125,4 @@ func restore_step(data: Dictionary) -> void:
 	sprint_ready = data.get("sprint_ready", sprint_ready)
 	if step == Step.SPRINT and int(data.get("step", 0)) == Step.REST:
 		step = Step.REST
-		show_step(total_steps, "休息", "站上左侧棕垫，长按空格 5 秒")
+		show_step(total_steps, "休息", "空手站上左侧绿垫，按空格 5 秒")

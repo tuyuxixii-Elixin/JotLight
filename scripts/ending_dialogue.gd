@@ -1,6 +1,7 @@
 extends Control
 
 const DialogueView = preload("res://scripts/dialogue_view.gd")
+const Actors = preload("res://scripts/actor_states.gd")
 const DIALOGUE_BOUNDS := Rect2(66, 550, 1148, 150)
 const PORTRAIT_HEIGHT := 388.0
 # The waist sits just behind the parchment's top edge.
@@ -27,11 +28,14 @@ func _ready() -> void:
 	var is_aze := speaker_name.begins_with("阿泽")
 	var art_key := "阿泽" if is_aze else speaker_name
 	var on_right := art_key != "林默"
-	var source: Array = PORTRAITS[art_key]
-	var framing := AtlasTexture.new()
-	framing.atlas = source[0]
-	framing.region = source[1]
-	framing.filter_clip = true
+	var expression := Actors.expression(speaker_name, words)
+	var framing := Actors.portrait(expression) as AtlasTexture
+	if not framing:
+		var source: Array = PORTRAITS[art_key]
+		framing = AtlasTexture.new()
+		framing.atlas = source[0]
+		framing.region = source[1]
+		framing.filter_clip = true
 	var width := PORTRAIT_HEIGHT * framing.region.size.aspect()
 	var center_x := 975.0 if on_right else 305.0
 	var portrait := TextureRect.new()
@@ -41,10 +45,12 @@ func _ready() -> void:
 	portrait.position = Vector2(center_x - width * 0.5, PORTRAIT_BOTTOM - PORTRAIT_HEIGHT)
 	portrait.size = Vector2(width, PORTRAIT_HEIGHT)
 	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if is_aze:
+	portrait.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	if expression.is_empty() and (is_aze or art_key == "林默"):
 		var matte := ShaderMaterial.new()
 		matte.shader = CUTOUT
 		matte.set_shader_parameter("silhouette", AZE_SILHOUETTE)
+		matte.set_shader_parameter("trim_haze", art_key == "林默")
 		portrait.material = matte
 	add_child(portrait)
 

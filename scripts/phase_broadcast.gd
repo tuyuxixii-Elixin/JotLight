@@ -5,8 +5,19 @@ const UI = preload("res://scripts/game_ui.gd")
 
 const Cue = preload("res://scripts/cue.gd")
 const GoatVoice = preload("res://scripts/goat_voice.gd")
+const Audio = preload("res://scripts/game_audio.gd")
 const LINES := ["", "059，考核开始。请按订单生产。", "第二关考核开始。请按新订单生产。", "第三关考核开始。注意交付时限。"]
 const VOICE_LINES := {
+	"relief": "……手没那么抖了。",
+	"late": "过去 30 秒内无有效交付，请尽快恢复生产。",
+	"strain": "检测到活体杂味上升，请加强自我管理。",
+	"quota": "本轮最低生产要求已满足。请继续生产。",
+	"quota_final": "最低生产要求已满足。还有订单未完成。",
+	"idle": "已记录非生产行为，请尽快恢复生产。",
+	"breath": "明明只是想喘口气……",
+	"locked": "检出过量活体杂味，暂停验收。请自行恢复至标准状态。",
+	"worry": "这样下去……订单怎么办？",
+	"resumed": "产出验收已恢复，请继续生产。",
 	"first_delivery": "做得不错，059。保持这个节奏。",
 	"level_two_opening": "请同时保证生产效率与产出鲜度。",
 	"machine_overload": "检测到过载异常，请提高操作效率。",
@@ -29,15 +40,18 @@ var bell := Cue.new()
 var voice := GoatVoice.new()
 var pending_voices: Array[String] = []
 var overload_reported := false
+var interval := 0
+var prior_deliveries := 0
 
 
 func _ready() -> void:
 	add_child(bell)
+	bell.volume_db = -7.0
 	add_child(voice)
 	# 占用右上方计时和冲刺栏下方的提示位。
-	position = Vector2(922,146)
-	size = Vector2(350,60)
-	badge = UI.emblem(self,Rect2(10,9,40,40))
+	position = Vector2(898,146)
+	size = Vector2(374,72)
+	badge = UI.emblem(self,Rect2(10,14,40,40))
 
 	var panel := StyleBoxFlat.new()
 	panel.bg_color = Color("101b1af7")
@@ -52,6 +66,7 @@ func _ready() -> void:
 	vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	add_theme_font_size_override("font_size",19)
 	add_theme_constant_override("line_spacing",2)
+	autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	clip_text = true
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
@@ -72,26 +87,53 @@ func _process(delta: float) -> void:
 		last_phase = manager.current_phase
 		match last_phase:
 			2: pending_voices.append("level_two_opening")
-			3: pending_voices.append("keep_producing")
+			3:
+				interval = 0
+				prior_deliveries = 0
+				enqueue("keep_producing")
+				if manager.acceptance_paused():
+					switch_acceptance(true)
 			_: announce(LINES[last_phase])
 		countdown = 8.0
 		warn_next = true
 	elif last_phase == 3:
+		var period := floori((manager.round_duration() - manager.level_time_left()) / 30.0)
+		if period > interval:
+			# 按完整的 30 秒区间核对，不因读档、暂停或休息重置。
+			if manager.level_delivered == prior_deliveries and (has_orders or manager.order_manager.order_id < manager.order_manager.order_limit()):
+				enqueue("late")
+			interval = period
+			prior_deliveries = manager.level_delivered
 		countdown -= delta
 		if countdown <= 0 and not voice.playing:
-			var warning: bool = manager.cortisol >= 60 and warn_next
+			var warning: bool = manager.acceptance_paused() and warn_next and pending_voices.is_empty()
 			if warning:
-				announce("检出活体杂味上升，请立刻校准。")
-			elif has_orders and manager.level_time_left() >= FINAL_CAPTION_SECONDS + FADE_IN_SECONDS + FADE_OUT_SECONDS:
+				announce("当前暂停验收。请空手休息，恢复至标准状态。")
+			elif has_orders and manager.level_time_left() <= 60.0 and manager.level_time_left() >= FINAL_CAPTION_SECONDS + FADE_IN_SECONDS + FADE_OUT_SECONDS:
 				if "orders_pending" not in pending_voices:
 					pending_voices.append("orders_pending")
 			warn_next = not warning
-			countdown = 3.0 + 5.0 * clampf(manager.level_time_left() / manager.LEVEL_DURATION,0,1)
+			countdown = 3.0 + 5.0 * clampf(manager.level_time_left() / manager.round_duration(),0,1)
 	if not pending_voices.is_empty():
 		play_pending_voice()
 
 
+func enqueue(id: String) -> void:
+	if id not in pending_voices:
+		pending_voices.append(id)
+
+
+func switch_acceptance(locked: bool) -> void:
+	for id in ["locked", "worry", "resumed"]:
+		pending_voices.erase(id)
+	enqueue("locked" if locked else "resumed")
+	if locked:
+		enqueue("worry")
+
+
 func announce(line: String) -> void:
+	if not voice.playing and not manager.order_manager.pending_arrival_cue and manager.order_manager.arrival_cooldown <= 0:
+		bell.chime(420.0 if last_phase == 3 else 680.0, 0.26)
 	caption("山羊评委  /  广播\n" + line, "f8e8ff", FINAL_CAPTION_SECONDS if last_phase == 3 else 4.0)
 
 
@@ -121,15 +163,31 @@ func play_pending_voice() -> void:
 	# 只有当前提示铃已结束，且下一次派单前能播完时，才占用广播栏。
 	if orders.pending_arrival_cue or orders.arrival_cooldown > 0.0:
 		return
-	if orders.order_id < orders.order_limit() and orders.delay <= duration + ORDER_CUE_MARGIN:
+	if not manager.acceptance_paused() and orders.order_id < orders.order_limit() and orders.orders.size() < orders.capacity and orders.delay > 0.0 and orders.delay <= duration + ORDER_CUE_MARGIN:
 		return
 	pending_voices.pop_front()
-	voice.speak(id)
-	caption("山羊评委  /  广播\n" + VOICE_LINES[id], "f8e8ff", duration, 16)
+	if voice.speak(id) <= 0.0:
+		play_notice_sound(id)
+	if id in ["worry", "breath", "relief"]:
+		caption("林默\n" + VOICE_LINES[id], "fae298", duration, 17)
+	else:
+		caption("山羊评委  /  广播\n" + VOICE_LINES[id], "f8e8ff", duration, 16)
+
+
+# 保留订单提示音的优先权。没有对应录音的提示沿用机台与门禁声源。
+func play_notice_sound(id: String) -> void:
+	match id:
+		"locked": Audio.effect(self, "05_locked", -14.0)
+		"resumed": Audio.effect(self, "05_unlock", -14.0)
+		"strain", "idle", "late": bell.chime(335.0, 0.42)
+		"quota", "quota_final": bell.chime(940.0, 0.36)
+		"worry", "breath": Audio.effect(self, "11_breath", -19.0)
 
 
 func end_broadcast() -> void:
 	pending_voices.clear()
+	rest_time = 0.0
+	bell.stop()
 	voice.stop()
 	clear_caption()
 
@@ -143,11 +201,12 @@ func clear_caption() -> void:
 func first_rest() -> void:
 	if rested or manager.game_finished or manager.practicing: return
 	rested = true
-	bell.chime()
+	preload("res://scripts/game_audio.gd").effect(self, "12_bell", -15.0)
 	if voice.playing:
+		enqueue("relief")
 		return
 	rest_time = 2.4
-	caption("……手没那么抖了。", "f1be84", 1.6)
+	caption(VOICE_LINES.relief, "f1be84", 1.6)
 
 
 func caption(message: String, colour: String, duration: float, font_size := 19) -> void:

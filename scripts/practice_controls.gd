@@ -2,7 +2,7 @@ extends Panel
 
 const UI = preload("res://scripts/game_ui.gd")
 const TIP_SIZE := Vector2(248, 58)
-const TIP_POSITIONS: Array[Vector2] = [Vector2(12, 194), Vector2(12, 490), Vector2(12, 646)]
+const TIP_POSITIONS: Array[Vector2] = [Vector2(12, 568), Vector2(12, 490), Vector2(12, 646)]
 const GOLD := Color("ffdb79")
 
 @onready var player = $"../../Player"
@@ -58,7 +58,11 @@ func _process(_delta: float) -> void:
 		set_process(false)
 		return
 	if game.phase_running and near_rest_pad() and rest_pad.timer.is_stopped() and game.cortisol > 0:
-		show_tip("rest", "长按空格 5 秒休息", "每次降低 15 点皮质醇")
+		if not player.held_item.is_empty():
+			show_tip("discard", "先腾空双手", "按 Q 丢弃扣 3 分")
+			return
+		var cost := " · 扣 3 分" if game.current_phase >= 2 else ""
+		show_tip("rest", "空手长按空格 5 秒", "皮质醇 −%d%s" % [game.next_recovery(), cost])
 		return
 	if game.current_phase > 2:
 		clear_tip()
@@ -78,7 +82,7 @@ func _process(_delta: float) -> void:
 		var title := "按 Q 打翻原奶" if held == "原奶" else "按 Q 打翻成品"
 		show_tip("discard", title, "拿错时可用来腾空双手")
 	elif not orders.orders.is_empty() and held not in ["", "原奶"] and not orders.has_order_for(held):
-		show_tip("discard", "拿错成品 · 按 Q", "打翻这瓶后重新取奶")
+		show_tip("discard", "拿错成品 · 按 Q", "正式考核丢弃扣 3 分")
 
 	else:
 		clear_tip()

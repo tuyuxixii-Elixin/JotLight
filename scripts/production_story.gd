@@ -44,3 +44,21 @@ static func thought_voice(level: int, score: int, opening_score: int) -> String:
 	if score == STAY_THRESHOLD - 1:
 		return "linmo_12"
 	return "linmo_11" if score >= 55 else "linmo_10"
+
+
+# 一句一镜。已有音频随字幕播放，其余台词保持阅读节奏，由玩家确认推进。
+static func result_lines(level: int, score: int, opening_score: int, passed: bool) -> Array:
+	if not passed:
+		return [["山羊广播", "本轮有效交付不足。请重新完成本轮考核。", ""]]
+	var line := ["林默", result_thought(level, score, opening_score), thought_voice(level, score, opening_score)]
+	match level:
+		1:
+			return [line, ["山羊广播", RESULT_NOTICES[1].replace("\n", ""), "stage_two_notice"]]
+		2:
+			return [line,
+				["山羊广播", RESULT_NOTICES[2].replace("\n", ""), "stage_two_result"],
+				["林默", "阿泽说，别信他们说的达标……", "linmo_14"],
+				["山羊广播", "第三轮补充条款已下发。检测到牲畜存在过量情绪残留时，将暂停其产出验收。请自行恢复至标准状态，相关订单不予延期。", ""],
+				["林默", "可是不继续做，就会来不及……", ""]]
+		_:
+			return [["山羊广播", RESULT_NOTICES[3], "production_end"]]

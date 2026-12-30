@@ -5,16 +5,16 @@ const ORDER_ARRIVAL_SOUND := preload("res://assets/workshop/sfx/jotlight/13_orde
 @onready var order_container: HBoxContainer = $"../HUD/OrderContainer"
 @onready var order_template: ColorRect = $"../HUD/OrderContainer/OrderPanel"
 
-const DURATIONS := [30.0, 25.0, 23.0]
-# 秒数为上一单发出到下一单发出的间隔。每关另有开场第一单。
+const DURATIONS := [30.0, 22.0, 16.0]
+# 保留尾单生产时间。队列满或暂停验收时，待发订单等到下一次开放。
 const ORDER_GAPS := [
-	[13.0, 13.0, 13.0, 13.0, 13.0, 13.0],
-	[0.0, 16.0, 17.0, 17.0, 16.0, 17.0],
-	[8.5, 7.5, 16.0, 8.5, 8.5, 16.0, 11.0],
+	[11.0, 11.0, 11.0, 11.0, 11.0, 11.0, 11.0],
+	[0.0, 10.5, 10.5, 10.5, 10.5, 10.5, 10.5, 10.5, 10.5, 10.5, 10.5],
+	[6.0, 6.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0],
 ]
 const ARRIVAL_SPACING := 0.12
-const PRACTICE_PRODUCTS: Array[String] = ["原味牛奶", "香蕉牛奶", "鸡蛋牛奶"]
-const ADVANCED_PRODUCTS: Array[String] = ["巧克力牛奶", "红枣牛奶"]
+const PRACTICE_PRODUCTS: Array[String] = ["原味牛奶", "鸡蛋牛奶"]
+const ADVANCED_PRODUCTS: Array[String] = ["香蕉牛奶", "巧克力牛奶"]
 var capacity := 0
 var order_duration := 30.0
 
@@ -80,6 +80,8 @@ func configure_phase(phase: int) -> void:
 	order_container.add_theme_constant_override("separation", 44)
 	if phase == 2:
 		products.assign(ADVANCED_PRODUCTS)
+	elif phase == 3:
+		products.append("红枣牛奶")
 	order_duration = DURATIONS[phase - 1]
 
 
@@ -88,6 +90,8 @@ func order_limit() -> int:
 
 
 func fill_orders() -> void:
+	if $"../GameManager".acceptance_paused() or $"../GameManager".level_time_left() <= 0.0:
+		return
 	var gaps: Array = ORDER_GAPS[capacity - 1]
 	var entry_delay := 0.0
 	while delay <= 0.0 and orders.size() < capacity and order_id < order_limit():
@@ -145,7 +149,7 @@ func tick(delta: float) -> void:
 func update_next_order_notice() -> void:
 	var time_left: float = $"../GameManager".level_time_left()
 	var all_issued := order_id == order_limit()
-	next_order_notice.visible = orders.is_empty() and (all_issued or (delay > 0.0 and delay < time_left))
+	next_order_notice.visible = not $"../GameManager".acceptance_paused() and orders.is_empty() and (all_issued or (delay > 0.0 and delay < time_left))
 	if next_order_notice.visible:
 		next_order_notice.text = "本关订单已派完" if all_issued else "下一单  ·  %d 秒" % ceili(delay)
 
@@ -168,11 +172,15 @@ func restore_queue(data: Dictionary, running: bool) -> void:
 	clear_orders()
 	order_id = clampi(int(data.get("order_id", 0)), 0, order_limit())
 	delay = maxf(float(data.get("delay", 0)), 0)
-	products.assign(data.get("products", []))
+	if data.has("products"):
+		products.clear()
+		for product in data.products:
+			if available_product(product):
+				products.append(product)
 	for saved in data.get("pending", []):
 		if orders.size() >= capacity:
 			break
-		if saved.product not in PRACTICE_PRODUCTS and saved.product not in ADVANCED_PRODUCTS:
+		if not available_product(saved.product):
 			continue
 		# 复用订单绘制，但不消耗下一张口味牌，也不重复播放新订单动效。
 		create_order(saved.product, 0.0, true)
@@ -346,7 +354,11 @@ func complete_order(product: String) -> bool:
 	return true
 
 
-# 第一关只发已开放的三种口味，第二关优先派发新增的两种口味。
+func available_product(product: String) -> bool:
+	return product in PRACTICE_PRODUCTS or (capacity >= 2 and product in ADVANCED_PRODUCTS) or (capacity >= 3 and product == "红枣牛奶")
+
+
+# 优先派发本轮新增口味，后续从已开放的设备中抽取。
 func next_product() -> String:
 	if capacity == 1 and order_id <= PRACTICE_PRODUCTS.size():
 		return PRACTICE_PRODUCTS[order_id - 1]
@@ -354,5 +366,7 @@ func next_product() -> String:
 		products.assign(PRACTICE_PRODUCTS)
 		if capacity >= 2:
 			products.append_array(ADVANCED_PRODUCTS)
+		if capacity >= 3:
+			products.append("红枣牛奶")
 		products.shuffle()
 	return products.pop_front()

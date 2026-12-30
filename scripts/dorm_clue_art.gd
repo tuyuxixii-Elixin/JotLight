@@ -1,5 +1,6 @@
 extends Control
 
+const Art = preload("res://scripts/shed_art.gd")
 var subject := ""
 
 func show_subject(value: String) -> void:
@@ -7,41 +8,26 @@ func show_subject(value: String) -> void:
 	visible = not subject.is_empty()
 	queue_redraw()
 
+
 func _draw() -> void:
 	if subject == "lock_note":
-		draw_set_transform(Vector2(172, 245), -0.10)
-		var edge := PackedVector2Array([Vector2(-113,-149),Vector2(98,-152),Vector2(113,-133),Vector2(108,144),Vector2(89,150),Vector2(-107,141)])
-		draw_colored_polygon(edge, Color("cdb481"))
-		edge.append(edge[0])
-		draw_polyline(edge, Color("745235"), 3, true)
-		draw_circle(Vector2(-83,-123),7,Color("4a3523"),true,-1,true)
-		draw_line(Vector2(-83,-123),Vector2(-100,-172),Color("725135"),5,true)
-		draw_rect(Rect2(-88,-89,174,29),Color("725143"))
-		for index in 3:
-			var y := -29.0 + 49.0 * index
-			for stroke in index + 1:
-				draw_line(Vector2(-77+stroke*7,y-8), Vector2(-77+stroke*7,y+11), Color("79533b"), 2.5, true)
-			draw_line(Vector2(-40,y+11),Vector2(77,y+9),Color("927451"),2,true)
-			draw_line(Vector2(-40,y+18),Vector2(52,y+17),Color("ab875b"),1,true)
+		draw_set_transform(size/2,-0.065)
+		var shape := PackedVector2Array([Vector2(-140,-169),Vector2(110,-169),Vector2(135,-140),Vector2(134,147),Vector2(116,162),Vector2(-140,158)])
+		draw_colored_polygon(shape,Color("d4b786"))
+		shape.append(shape[0])
+		draw_polyline(shape,Color("634329"),4,true)
+		draw_circle(Vector2(-110,-142),8,Color("453523"),true,-1,true)
+		draw_line(Vector2(-110,-143),Vector2(-146,-200),Color("7c5b34"),6,true)
+		draw_rect(Rect2(-139,-104,273,41),Color("7d3826"))
+		draw_string(ThemeDB.fallback_font,Vector2(-130,-75),"质检灯 · 检修签",HORIZONTAL_ALIGNMENT_CENTER,262,23,Color("f7dfb3"))
+		var rows := ["灯管有裂纹。", "漆面与纸面仍可照验。", "", "沿刮痕缓慢扫过。", "勿直视灯管。"]
+		for i in rows.size():
+			var y := -18.0+i*34.0
+			draw_line(Vector2(-115,y+7),Vector2(110,y+7),Color("a68759"),1,true)
+			draw_string(ThemeDB.fallback_font,Vector2(-110,y),rows[i],HORIZONTAL_ALIGNMENT_LEFT,224,19,Color("503c29"))
 		draw_set_transform(Vector2.ZERO)
-	elif subject == "crate":
-		# 把黄铜轮锁覆在原箱盖的锁鼻上，右侧面板负责实际转动。
-		var housing := Rect2(73, 227, 106, 44)
-		draw_rect(housing.grow(2), Color("241e16"))
-		draw_rect(housing, Color("8f713e"))
-		draw_rect(housing.grow(-3), Color("ad8950"), false, 2)
-		for index in 3:
-			var slot := Rect2(86 + index * 26, 236, 21, 25)
-			draw_rect(slot, Color("2b241b"))
-			draw_line(slot.position + Vector2(6, 13), slot.position + Vector2(15, 13), Color("d2b077"), 2, true)
 	elif subject == "leave":
-		draw_set_transform(Vector2(171,244), -0.53)
-		var teeth := PackedVector2Array([Vector2(-56,-10),Vector2(130,-10),Vector2(133,19),Vector2(115,19),Vector2(115,9),Vector2(104,9),Vector2(104,26),Vector2(86,26),Vector2(86,9),Vector2(70,9),Vector2(70,4),Vector2(-56,4)])
-		draw_colored_polygon(teeth,Color("a97742"))
-		teeth.append(teeth[0])
-		draw_polyline(teeth,Color("32261b"),4,true)
-		draw_line(Vector2(-52,-6),Vector2(125,-6),Color("d8b177"),3,true)
-		draw_arc(Vector2(-86,-3),33,0,TAU,40,Color("32261b"),20,true)
-		draw_arc(Vector2(-86,-3),33,0,TAU,40,Color("ac804d"),15,true)
-		draw_arc(Vector2(-86,-3),36,3.48,5.9,20,Color("e4be83"),3,true)
+		draw_set_transform(size / 2 + Vector2(-86,53),-0.53,Vector2(1.25,1.25))
+		Art.paint_key(self)
 		draw_set_transform(Vector2.ZERO)
+
