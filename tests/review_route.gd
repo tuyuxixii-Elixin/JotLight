@@ -57,7 +57,13 @@ func check_portrait(speaker: String, on_right: bool) -> void:
 	var box: Control = ending.story_dialogue.get_node("Line")
 	var crop: AtlasTexture = portrait.texture
 	assert((portrait.position.x > 640.0) == on_right)
-	assert(crop.region.end.y < crop.atlas.get_height() * 0.55)
+	var actors = preload("res://scripts/actor_states.gd")
+	var key: String = actors.expression(speaker, ending.story_dialogue.words)
+	if key.is_empty():
+		assert(crop.region.end.y < crop.atlas.get_height() * 0.55)
+	else:
+		assert(crop == actors.portrait(key))
+		assert(Rect2(Vector2.ZERO, crop.atlas.get_size()).encloses(crop.region))
 	assert(portrait.get_rect().end.y > box.position.y)
 	assert(root.size.y - box.get_rect().end.y <= 24.0)
 	if is_instance_valid(ending.next_button):
@@ -79,7 +85,7 @@ func read_question(index: int) -> void:
 
 func check_route() -> void:
 	state = root.get_node("RunState")
-	state.records.directory = "user://review_checks_%s_%s/" % [Time.get_unix_time_from_system(), Time.get_ticks_usec()]
+	state.records.directory = "res://.godot/test_records/review_checks_%s_%s/" % [Time.get_unix_time_from_system(), Time.get_ticks_usec()]
 	assert(DirAccess.make_dir_recursive_absolute(state.records.directory) == OK)
 	var args := OS.get_cmdline_user_args()
 	if not args.is_empty():
@@ -102,9 +108,41 @@ func check_route() -> void:
 	await snap("00-preview")
 	state.begin_exam(false, true, true)
 	state.record_result(73, 40)
+	if not output.is_empty():
+		ending.show_final_rating()
+		await snap("00a-estimate")
+		ending._process(1.1)
+		await snap("00b-final")
+		ending.show_papers()
+		await snap("00c-papers")
+		var press := InputEventMouseButton.new()
+		press.button_index = MOUSE_BUTTON_LEFT
+		press.pressed = true
+		ending.move_lamp(press, ending.LAMP_BOUNDS.get_center())
+		var move := InputEventMouseMotion.new()
+		move.button_mask = MOUSE_BUTTON_MASK_LEFT
+		ending.move_lamp(move, ending.UV_BOUNDS.position + Vector2(144, 52))
+		await snap("00d-uv")
+		ending.move_lamp(move, ending.UV_BOUNDS.position + Vector2(12, 50))
+		await snap("00e-revealed")
+		ending.show_bell()
+		await snap("00f-bell")
+		ending.show_recall()
+		await snap("00g-recall")
+		ending.show_failure()
+		await snap("00h-failure")
 	ending.show_gate()
+	await snap("00i-gate")
 	ending.unlock()
 	assert(ending.stage == "pass" and ending.art.unlocked)
+	if not output.is_empty():
+		ending._process(3.0)
+		await process_frame
+		await snap("00j-unlock")
+		ending._process(1.1)
+		ending._process(3.6)
+		await process_frame
+		await snap("00k-echo")
 	for i in 6:
 		if ending.stage == "gallery":
 			break
@@ -123,13 +161,20 @@ func check_route() -> void:
 	assert(ending.stage == "gallery_clue")
 	ending.close_gallery_clue()
 	assert(ending.gallery_read.has("guarantee") and ending.next_button.disabled)
+	await snap("02b-gallery-read")
 	await click(ending.no031_button)
+	assert(ending.art.get_node("AzeCabinet").visible)
+	await snap("02a-cabinet")
 	ending.close_gallery_clue()
 	assert(ending.gallery_read.size() == 2 and not ending.next_button.disabled)
 	check_portrait("山羊广播", true)
 	assert(ending.voice.active_id == "recall_warning")
 	assert(state.cortisol == 40)
 	ending.enter_review()
+	assert(ending.stage == "review_bucket")
+	await snap("02b-bucket")
+	await restore(state.records.snapshot())
+	await click(ending.page.get_node("Bucket"))
 	assert(ending.stage == "review_intro")
 	check_portrait("阿泽的旧声", true)
 	assert(ending.voice.active_id == "aze_30")
@@ -146,6 +191,7 @@ func check_route() -> void:
 
 	read_question(2)
 	assert(ending.stage == "review")
+	await snap("03b-review-read")
 	ending.ask_question(2)
 	assert(ending.stage == "review" and ending.review_read.size() == 1)
 	ending.ask_question(0)
@@ -184,11 +230,13 @@ func check_route() -> void:
 	await click(ending.confirm_button)
 	await click(ending.confirm_button)
 	assert(ending.stage == "archive_notice")
+	assert(ending.archive_from_review)
 	await restore(state.records.snapshot())
 	check_portrait("山羊广播", true)
 	await snap("06a-archive-notice")
 	await click(ending.next_button)
 	assert(ending.stage == "archive" and ending.archive_from_review)
+	assert("No.032" in ending.archive_status.text and state.specimen)
 	assert(ending.retry_button.visible and ending.title_button.visible)
 	if not output.is_empty():
 		await create_timer(0.7).timeout
@@ -202,9 +250,15 @@ func check_route() -> void:
 	assert(ending.stage == "refusal")
 	check_portrait("山羊广播", true)
 	assert(ending.voice.active_id == "review_refusal")
+	await snap("07a-alarm")
 	ending.advance_refusal()
 	check_portrait("林默", false)
+	if not output.is_empty():
+		await create_timer(0.8).timeout
+	await snap("07b-torn")
 	ending.advance_refusal()
+	if not output.is_empty():
+		await create_timer(1.4).timeout
 	await snap("08-watch")
 	await restore(state.records.snapshot())
 	assert(ending.stage == "refusal")
@@ -219,6 +273,7 @@ func check_route() -> void:
 	await snap("09a-linmo-rescue")
 	ending.advance_refusal()
 	assert(ending.stage == "rescued" and ending.retry_button.visible and ending.title_button.visible)
+	assert(not state.specimen)
 	assert(state.soundtrack.track == "dawn")
 	assert(state.cortisol == 40)
 	await snap("10-rescue")

@@ -31,7 +31,7 @@ func snap(index: int) -> void:
 
 func check() -> void:
 	state = root.get_node("RunState")
-	state.records.directory = "user://entrance_checks/"
+	state.records.directory = "res://.godot/entrance_checks/"
 	DirAccess.make_dir_recursive_absolute(state.records.directory)
 	var args := OS.get_cmdline_user_args()
 	if "--frames" in args: output = args[args.find("--frames")+1]
@@ -65,7 +65,7 @@ func check() -> void:
 	await scene_changed
 	assert(current_scene.name == "Workroom" and paused)
 	var game := current_scene.get_node("GameManager")
-	assert(game.cortisol == 0 and game.time_left == 300 and not game.phase_running)
+	assert(game.cortisol == 0 and game.time_left == 360 and not game.phase_running)
 	assert(state.has_wool and state.has_bell)
 	while shot.reveal_time < 0.24: await process_frame
 	await snap(18)

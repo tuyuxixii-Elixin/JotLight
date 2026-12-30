@@ -46,7 +46,7 @@ func check() -> void:
 	book = menu.book
 	records = state.records
 	capture = "--capture" in OS.get_cmdline_user_args()
-	records.directory = "user://menu_checks_%s_%s/" % [Time.get_unix_time_from_system(),Time.get_ticks_usec()]
+	records.directory = "res://.godot/menu_checks_%s_%s/" % [Time.get_unix_time_from_system(),Time.get_ticks_usec()]
 	DirAccess.make_dir_recursive_absolute(records.directory)
 	change_scene_to_file("res://scenes/title.tscn")
 	await scene_changed
@@ -113,7 +113,7 @@ func check() -> void:
 	await scene_changed
 	await process_frame
 	var game = current_scene.get_node("GameManager")
-	assert(game.current_phase == 3 and paused and game.score == 64)
+	assert(game.current_phase == 3 and paused and game.score == 59)
 	game.begin_level()
 	await create_timer(0.45).timeout
 	await photo("exam")

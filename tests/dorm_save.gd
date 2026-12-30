@@ -17,7 +17,8 @@ func reload_room() -> void:
 	assert(not paused and not state.menu.sheet.visible)
 	assert(room.phase == record.data.phase)
 	assert(state.cortisol == record.run.cortisol)
-	assert(room.next.get_rect().end.x < 1210 and room.lamp.get_rect().end.x < 1210)
+	assert(room.next.get_rect().end.x < 1210)
+	assert(room.lamp.position.x >= 1190 and room.lamp.position.y > 150 and room.lamp.get_rect().end.x <= 1280)
 
 
 func check() -> void:
@@ -25,12 +26,12 @@ func check() -> void:
 	change_scene_to_file("res://scenes/prologue.tscn")
 	await scene_changed
 	room = current_scene
-	room.advance()
+	for i in 3: room.advance()
 	room._process(1.25)
 	room.toggle_pause()
 	await reload_room()
 	assert(room.paused_story and room.reel.shot == "friend" and room.clock == 1.25)
-	assert(room.dialogue.speaker.text == "阿泽" and room.words.text == room.INTRO[1][3])
+	assert(room.dialogue.speaker.text == "阿泽" and room.words.text == room.INTRO[3][3])
 	room.explore()
 	room.dragging = true
 	room.bucket.position.x += 40
@@ -72,8 +73,15 @@ func check() -> void:
 	assert(room.hint.text == feedback and room.strip.complete)
 	room.dial.turn(2, -1)
 	room.unlock()
-	assert(room.page == "opened" and state.has_bell and room.has_room_key)
-	room.use_action()
+	assert(room.page == "opened" and state.has_bell and not room.has_room_key)
+	room.close()
+	room.pick_key()
+	assert(room.has_room_key)
+	room.keyboard_focus = true
+	room.crate()
+	await reload_room()
+	assert(room.lid_closed and not room.art.open and room.get_node("GrassButton").visible)
+	room.record()
 	room.use_action()
 	await reload_room()
 	assert(room.page == "record_back" and room.overlay.visible)
@@ -89,7 +97,10 @@ func check() -> void:
 	assert(room.dialogue.visible and room.words.text == room.Reel.WARNING)
 	assert(is_equal_approx(room.warning_left, left) and room.art.ready_door)
 	assert(state.has_wool and state.ate_fodder and state.has_bell)
-	assert(room.inventory.get_line_count() == 1 and room.status.get_line_count() == 1)
+	state.menu.bag.toggle()
+	assert(not state.menu.bag.slots.wool.disabled and not state.menu.bag.slots.bell.disabled)
+	assert(not state.menu.bag.slots.key.disabled and room.status.get_line_count() == 1)
+	state.menu.dismiss()
 	room.door()
 	await reload_room()
 	assert(room.page == "leave" and room.action.visible)
@@ -106,7 +117,9 @@ func check() -> void:
 	assert(room.has_room_key and room.has_lamp and room.found.has("letter"))
 	assert(not room.skip.visible and not room.pause_btn.visible and not room.next.visible)
 	unload_current_scene()
-	await process_frame
-	await create_timer(0.2).timeout
+	# 固定帧率下，时钟会快于独立的音频线程。
+	for i in 22:
+		OS.delay_msec(10)
+		await process_frame
 	print("DORM SAVE PASS: story clock, lamp, UV marks, lock, clues, warning, exit and door")
 	quit()

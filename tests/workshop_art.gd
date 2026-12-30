@@ -30,13 +30,16 @@ func check_art(level: int) -> void:
 	assert(rest.mat_texture.atlas.resource_path == folder + "rest_mat.png")
 	var source := room.get_node("MilkSource")
 	var delivery := room.get_node("DeliveryWindow")
-	assert(source.position == Vector2(640, 201) and delivery.position == Vector2(880, 201))
+	assert(source.position == Vector2(640, 221) and delivery.position == Vector2(880, 221))
 	assert(floor_art.port_at(source.badge.get_global_rect().get_center()) == source)
 	assert(floor_art.port_at(delivery.badge.get_global_rect().get_center()) == delivery)
 	assert(floor_art.navigation_polygon.get_polygon_count() > 0)
 	for station_name: String in Art.MIXERS:
 		var station = room.get_node(station_name)
 		var kind: String = Art.MIXERS[station_name]
+		assert(station.get_node("MachineVisual").size.y >= 166)
+		assert(station.available == (level == 3 or kind != "date"))
+		assert(station.lock_label.visible == not station.available)
 		for index in Art.STATES.size():
 			var expected: String = folder + kind + "_" + Art.STATES[index] + ".png"
 			var batch: Dictionary = station.batch_snapshot()
@@ -47,7 +50,7 @@ func check_art(level: int) -> void:
 
 func check() -> void:
 	var state = root.get_node("RunState")
-	state.records.directory = "user://workshop_art_checks/"
+	state.records.directory = "res://.godot/workshop_art_checks/"
 	DirAccess.make_dir_recursive_absolute(state.records.directory)
 	var args := OS.get_cmdline_user_args()
 	if not args.is_empty():
@@ -67,6 +70,7 @@ func check() -> void:
 	for level in [2, 3]:
 		if level == 3 and not output.is_empty():
 			game.score = 63
+			game.level_delivered = game.goal()
 			game.time_left = game.LEVEL_ENDS[1]
 			game.end_level()
 			assert(state.soundtrack.track.is_empty())

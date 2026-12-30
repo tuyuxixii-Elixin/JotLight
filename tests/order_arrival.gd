@@ -13,9 +13,17 @@ func capture(stage: int, moment: String) -> void:
 	var image := root.get_texture().get_image()
 	assert(image.save_png(path.path_join("order-%d-%s.png" % [stage, moment])) == OK)
 
+func rendered_frame() -> void:
+	if DisplayServer.get_name() == "headless":
+		await process_frame
+	else:
+		await RenderingServer.frame_post_draw
+
+
 func check() -> void:
-	root.mode = Window.MODE_WINDOWED
-	root.position = Vector2i(-6000, -6000)
+	if DisplayServer.get_name() != "headless":
+		root.mode = Window.MODE_WINDOWED
+		root.position = Vector2i(-6000, -6000)
 	seed(59)
 	change_scene_to_file("res://scenes/workroom.tscn")
 	await scene_changed
@@ -28,7 +36,7 @@ func check() -> void:
 			Flow.begin(game)
 		var peak := 0.0
 		for frame in range(1, 74):
-			await RenderingServer.frame_post_draw
+			await rendered_frame()
 			var previous_edge := 0.0
 			for order in queue.orders:
 				var face := order.panel.get_node("CardFace") as Control
@@ -49,14 +57,15 @@ func check() -> void:
 			current_scene.get_node("Player").held_item = queue.orders[0].product
 			current_scene.get_node("DeliveryWindow").deliver_item()
 			for i in 5:
-				await RenderingServer.frame_post_draw
+				await rendered_frame()
 			assert(queue.orders.is_empty() and queue.next_order_notice.visible)
 			capture(stage, "gap")
 		game.time_left = game.LEVEL_ENDS[stage - 1]
+		game.level_delivered = game.goal()
 		game.end_level()
 		Flow.check_result(game)
 		for i in 5:
-			await RenderingServer.frame_post_draw
+			await rendered_frame()
 		capture(stage, "result")
 		if stage < 3:
 			Flow.close_result_and_prepare(game)

@@ -8,8 +8,6 @@ var game
 var queue
 var floor_art
 var pad
-var shift_time_left := INF
-var shift_delivered := 0
 
 func _initialize() -> void:
 	check.call_deferred()
@@ -52,6 +50,8 @@ func hold_space(down: bool) -> void:
 	assert(Input.is_action_pressed("rest") == down)
 
 func start(with_practice := false) -> void:
+	root.get_node("RunState").records.directory = "res://.godot/workshop_tests/"
+	DirAccess.make_dir_recursive_absolute(root.get_node("RunState").records.directory)
 	change_scene_to_file("res://scenes/workroom.tscn")
 	await scene_changed
 	room = current_scene
@@ -79,18 +79,6 @@ func start(with_practice := false) -> void:
 		screen.start_game()
 		Flow.begin(game)
 	await frames(6)
-
-# 真实游戏时钟与碰撞。用固定顺序的口味袋测试完整 300 秒。
-func observe_shift() -> void:
-	if not is_instance_valid(game) or not is_instance_valid(room):
-		return
-	if is_instance_valid(game.level_transition) and game.level_transition.is_result:
-		Flow.close_result_and_prepare(game)
-	shift_time_left = game.time_left
-	shift_delivered = room.get_node("DeliveryWindow").delivered_count
-
-func shift_finished() -> bool:
-	return not is_instance_valid(game) or game.game_finished
 
 func follow_practice_route(station: Node2D) -> void:
 	var route = room.get_node("FirstOrderRoute")
@@ -144,15 +132,15 @@ func practice_discard() -> void:
 	assert(controls.visible and controls.current_tip == "discard" and not room.get_node("FirstOrderRoute").visible)
 	await press_q()
 	assert(player.held_item.is_empty() and paused and not game.practicing)
-	assert(game.time_left == 300 and game.score == 34 and game.level_delivered == 0)
+	assert(game.time_left == 360 and game.score == 35 and game.level_delivered == 0)
 
 func countdown(level: int) -> void:
 	var transition = game.level_transition
 	var seconds: float = game.time_left
 	assert(paused and transition.level == level and not transition.is_result)
-	assert(transition.duration == 100 and game.level_time_left() == 100)
-	var total: int = [7, 7, 8][level - 1]
-	var seconds_per_order: int = [30, 25, 23][level - 1]
+	assert(transition.duration == Flow.DURATIONS[level-1] and game.level_time_left() == transition.duration)
+	var total: int = Flow.LIMITS[level - 1]
+	var seconds_per_order: int = Flow.ORDERS[level - 1]
 	assert(transition.order_total == total and transition.order_seconds == seconds_per_order)
 	assert(transition.confirmation_card.get_children().any(func(node):
 		return node is Label and "共 %d 单" % total in node.text and "每单限时 %d 秒" % seconds_per_order in node.text))
@@ -178,9 +166,9 @@ func play_guided_warmup() -> void:
 	await start(true)
 	var delivery = room.get_node("DeliveryWindow")
 	var cortisol: int = game.cortisol
-	for unit in ["PlainMachine", "BananaMachine", "EggMachine"]:
+	for unit in ["PlainMachine", "EggMachine"]:
 		await practice_order(room.get_node(unit))
-		assert(game.time_left == 300 and game.score == 34 and game.cortisol == cortisol)
+		assert(game.time_left == 360 and game.score == 35 and game.cortisol == cortisol)
 		assert(delivery.delivered_count == 0 and queue.failed_count == 0)
 	await practice_discard()
 	assert(game.cortisol == cortisol)
@@ -190,25 +178,27 @@ func play_guided_warmup() -> void:
 	# 完成一单正式订单，第二关实操期间成绩和皮质醇都要保持原值。
 	player.held_item = "原味牛奶"
 	delivery.deliver_item()
-	assert(game.score == 37 and game.level_delivered == 1)
+	assert(game.score == 38 and game.level_delivered == 1)
 	player.held_item = "原奶"
-	var machine = room.get_node("BananaMachine")
+	var machine = room.get_node("EggMachine")
 	machine.has_milk = true
 	machine.get_node("ProcessTimer").start()
-	game.time_left = 200.01
+	game.level_delivered = game.goal()
+	game.time_left = 270.01
 	await frames(5)
-	assert(paused and game.level_transition.completed_orders == 1)
+	assert(paused and game.level_transition.completed_orders == 5)
 	assert(game.level_transition.failed_orders == 0 and queue.orders.is_empty())
 	assert(player.held_item.is_empty() and not machine.has_milk and machine.get_node("ProcessTimer").is_stopped())
-	await go(game.level_transition.next_button.get_global_rect().get_center())
+	for line in game.level_transition.lines:
+		await go(game.level_transition.next_button.get_global_rect().get_center())
 	var lesson = game.level_briefing.get_node("AdvancedTutorial")
 	for i in 4:
 		assert(lesson.page == i and paused)
 		await go(lesson.next_button.get_global_rect().get_center())
 	assert(game.practicing and game.current_phase == 2)
-	for unit in ["ChocolateMachine", "RedDateMachine"]:
+	for unit in ["BananaMachine", "ChocolateMachine"]:
 		await practice_order(room.get_node(unit))
-		assert(game.time_left == 200 and game.score == 37 and game.cortisol == cortisol + 3)
+		assert(game.time_left == 270 and game.score == 38 and game.cortisol == cortisol + 3)
 		assert(delivery.delivered_count == 1 and queue.failed_count == 0)
 	assert(not paused and game.practicing and queue.orders.is_empty())
 	Input.action_press("move_left")
@@ -227,31 +217,34 @@ func play_guided_warmup() -> void:
 	assert(game.practicing and not paused)
 	await frames(22)
 	Input.action_release("rest")
-	assert(game.time_left == 200 and game.score == 37 and game.cortisol == cortisol + 3)
+	assert(game.time_left == 270 and game.score == 38 and game.cortisol == cortisol + 3)
 	await countdown(2)
-	assert(queue.has_order_for("巧克力牛奶") and queue.has_order_for("红枣牛奶"))
+	assert(queue.has_order_for("香蕉牛奶") and queue.has_order_for("巧克力牛奶"))
 	assert(delivery.delivered_count == 1 and pad.timer.is_stopped() and pad.bar.value == 0)
 	queue.orders[0].time_left = 0.005
-	game.time_left = 100.01
+	game.level_delivered = game.goal()
+	game.time_left = 150.01
 	await frames(5)
-	assert(paused and game.level_transition.completed_orders == 0)
+	assert(paused and game.level_transition.completed_orders == 8)
 	assert(game.level_transition.failed_orders == 1 and queue.failed_count == 1 and queue.orders.is_empty())
-	await go(game.level_transition.next_button.get_global_rect().get_center())
+	for line in game.level_transition.lines:
+		await go(game.level_transition.next_button.get_global_rect().get_center())
 	await countdown(3)
 	assert(queue.level_failed == 0 and queue.failed_count == 1)
 	game.time_left = 0.01
 	await frames(5)
 	assert(paused and game.level_transition.completed_orders == 0 and game.ending == null)
-	await go(game.level_transition.next_button.get_global_rect().get_center())
-	assert(game.game_finished and game.ending.stage == "failure" and not paused)
-	assert(game.ending.failed == 1 and game.ending.delivered == 1)
-	print("GUIDED WARMUP PASS: 5 deliveries, Q, sprint, rest, 3 countdowns and result confirmations")
+	for line in game.level_transition.lines:
+		await go(game.level_transition.next_button.get_global_rect().get_center())
+	assert(not game.game_finished and game.current_phase == 3 and paused)
+	assert(queue.failed_count == 1 and delivery.delivered_count == 1)
+	print("GUIDED WARMUP PASS: 4 deliveries, Q, sprint, rest, 3 countdowns and result confirmations")
 
 func play_unguided() -> void:
 	await start()
-	var stations := [room.get_node("PlainMachine"), room.get_node("BananaMachine"),
+	var stations := [room.get_node("PlainMachine"),
 		room.get_node("EggMachine")]
-	assert(not room.get_node("ChocolateMachine").visible and not room.get_node("RedDateMachine").visible)
+	assert(not room.get_node("ChocolateMachine").available and not room.get_node("RedDateMachine").available)
 	for station in stations:
 		assert(game.current_phase == 1 and queue.orders[0].product == station.flavor + "牛奶")
 		assert(not room.get_node("FirstOrderRoute").visible)
@@ -267,16 +260,16 @@ func play_unguided() -> void:
 		await frames(floori(queue.delay * 60.0) - 4)
 		assert(queue.orders.is_empty())
 		await frames(10)
-	assert(game.current_phase == 1 and room.get_node("DeliveryWindow").delivered_count == 3)
+	assert(game.current_phase == 1 and room.get_node("DeliveryWindow").delivered_count == 2)
 	assert(not room.get_node("HUD/FirstOrderGuide").visible and not room.get_node("FirstOrderRoute").visible)
-	for i in range(4, 8):
+	for i in range(3, 9):
 		assert(queue.orders[0].id == i)
 		assert(queue.orders[0].product in queue.PRACTICE_PRODUCTS)
 		queue.complete_order(queue.orders[0].product)
-		queue.tick(13.0)
-	assert(queue.order_id == 7 and queue.orders.is_empty() and queue.next_order_notice.visible)
+		queue.tick(11.0)
+	assert(queue.order_id == 8 and queue.orders.is_empty() and queue.next_order_notice.visible)
 	assert("已派完" in queue.next_order_notice.text)
-	print("UNGUIDED PASS: three machines, 13s cadence, seven beginner orders")
+	print("UNGUIDED PASS: two machines, 11s cadence, eight beginner orders")
 
 func check_rest() -> void:
 	await start()
@@ -285,37 +278,38 @@ func check_rest() -> void:
 	assert(player.held_item == "原奶")
 	await go(pad.global_position)
 	assert(pad.player_near and pad.timer.wait_time == 5.0 and not pad.timer.one_shot)
-	assert(room.get_node("HUD/PracticeControls").current_tip == "rest")
+	assert(room.get_node("HUD/PracticeControls").current_tip == "discard")
 	game.change_cortisol(47 - game.cortisol)
 	var score_before: int = game.score
 	var seconds_before: float = game.time_left
 	var order = queue.orders[0]
 	var order_before: float = order.time_left
-	# 同一次按住空格，5 秒和 10 秒各结算一次，手持原奶不丢失。
+	# 拿着原奶不能开启休息，也不会因为踩上垫子扣分。
 	hold_space(true)
-	await frames(294)
-	assert(game.cortisol == 47 and not pad.completed and not pad.timer.is_stopped() and pad.bar.value > 4)
-	assert(player.held_item == "原奶" and player.avatar.texture == player.REST_SHEET)
-	await frames(12)
-	assert(game.cortisol == 32 and pad.completed and not pad.timer.is_stopped())
-	await frames(286)
-	assert(game.cortisol == 32)
-	await frames(16)
-	assert(game.cortisol == 17 and game.score == score_before)
+	await frames(26)
+	assert(pad.timer.is_stopped() and player.held_item == "原奶" and game.score == score_before)
+	hold_space(false)
+	await press_q()
+	assert(game.score == score_before - 3 and player.held_item.is_empty())
+	hold_space(true)
+	for remaining in [32,22,17,17]:
+		await frames(300)
+		await frames(2)
+		assert(game.cortisol == remaining and pad.completed)
+		assert(player.avatar.texture == player.REST_SHEET)
 	hold_space(false)
 	await frames(4)
 	assert(pad.bar.value == 0 and pad.timer.is_stopped() and not pad.completed)
-	assert(player.held_item == "原奶" and player.carried.visible)
-	assert(order.id == queue.orders[0].id and order_before - order.time_left > 10.0)
+	assert(game.score == score_before - 3)
+	assert(order.id == queue.orders[0].id and order_before - order.time_left > 20.0)
 	assert(is_equal_approx(seconds_before - game.time_left, order_before - order.time_left))
-	# 第二关持成品离垫，原进度作废。再次站上后须重新计满 5 秒。
+	# 第二关先送对一瓶重置恢复量。空手松开或离垫不足 5 秒均不扣分。
 	Flow.advance(game)
-	assert(game.score == score_before and game.cortisol == 17)
-	var product: String = queue.orders[0].product
-	player.held_item = product
+	player.held_item = queue.orders[0].product
+	room.get_node("DeliveryWindow").deliver_item()
+	assert(game.score == score_before and game.cortisol == 20)
 	await go(pad.global_position)
-	assert(pad.player_near)
-	assert(room.get_node("HUD/PracticeControls").current_tip == "rest")
+	assert(pad.player_near and game.score == score_before)
 	hold_space(true)
 	await frames(155)
 	assert(pad.bar.value > 2.0)
@@ -324,106 +318,99 @@ func check_rest() -> void:
 	Input.action_release("move_down")
 	await frames(122)
 	assert(not pad.player_near and pad.timer.is_stopped() and pad.bar.value == 0)
-	assert(game.cortisol == 17 and player.held_item == product)
+	assert(game.cortisol == 20 and game.score == score_before)
 	hold_space(false)
 	await go(pad.global_position)
 	assert(pad.player_near)
 	hold_space(true)
 	await frames(294)
-	assert(game.cortisol == 17)
+	assert(game.cortisol == 20 and game.score == score_before)
 	await frames(14)
 	hold_space(false)
 	await frames(4)
-	assert(game.cortisol == 2 and player.held_item == product and player.carried.visible)
+	assert(game.cortisol == 5 and game.score == score_before - 3 and game.violations.rest == 1)
 	Flow.advance(game)
-	assert(game.score == score_before and game.cortisol == 2)
 	await go(pad.global_position)
-	assert(room.get_node("HUD/PracticeControls").current_tip == "rest")
+	game.change_cortisol(76)
+	assert(game.acceptance_paused())
+	var before_lock: int = game.raw_score
 	hold_space(true)
 	await frames(612)
 	hold_space(false)
 	await frames(4)
-	assert(game.cortisol == 0 and game.score == score_before and queue.failed_count == 0)
+	assert(game.cortisol == 51 and game.raw_score == before_lock - 6 and queue.failed_count == 0)
+	assert(not game.acceptance_paused() and game.violations.rest == 2)
 	assert(pad.bar.value == 0 and pad.timer.is_stopped())
-	print("REST PASS: held Space, raw milk and product, 5s cycles, 15 each, floor 0, clocks, leave mat, three levels")
+	print("REST PASS: empty hands, 5s, diminishing returns, leave mat, scoring, lock recovery")
 
-func check_final_cadence() -> void:
-	# 不交单，持续休息避免压力过高。完整运行第三关，核查派单间距与关末清理。
+
+func check_paths() -> void:
 	await start()
 	Flow.advance(game)
 	Flow.advance(game)
-	assert(queue.order_id == 1 and game.level_time_left() == 100)
-	var issued := 1
-	var last_issue := 0.0
-	var peak := 1
-	await go(pad.global_position)
-	assert(pad.player_near)
-	hold_space(true)
-	for i in 6100:
-		if not game.phase_running: break
-		peak = maxi(peak, queue.orders.size())
-		if queue.order_id != issued:
-			var elapsed: float = 100.0 - game.level_time_left()
-			assert(queue.order_id == issued + 1)
-			var expected_gap: float = Flow.ORDER_GAPS[2][issued - 1]
-			assert(elapsed - last_issue >= expected_gap - 0.001)
-			assert(elapsed - last_issue <= expected_gap + 0.03)
-			assert(queue.orders[-1].time_left == 23 and queue.orders[-1].id == queue.order_id)
-			last_issue = elapsed
-			issued = queue.order_id
-		await physics_frame
-	hold_space(false)
-	assert(paused and game.level_transition.is_result and game.level_time_left() == 0)
-	assert(issued == 8 and peak == 3 and last_issue < 77.0)
-	assert(queue.level_failed == 8 and game.level_transition.failed_orders == 8)
-	assert(queue.orders.is_empty() and not queue.pending_arrival_cue and not queue.next_order_notice.visible)
-	print("FINAL CADENCE PASS  issued=", issued, " last=", last_issue, " expired=", queue.level_failed)
+	game.set_process(false)
+	var intake = room.get_node("MilkSource")
+	var hatch = room.get_node("DeliveryWindow")
+	for machine in get_nodes_in_group("machines"):
+		var item: String = machine.flavor + "牛奶"
+		queue.orders[0].product = item
+		await go(intake.badge.get_global_rect().get_center())
+		await key("interact")
+		assert(player.held_item == "原奶")
+		await go(machine.get_node("MachineVisual").get_global_rect().get_center())
+		assert(machine.player_near)
+		await key("interact")
+		assert(machine.has_milk and player.held_item.is_empty())
+		await frames(ceili(machine.process_time * 60) + 5)
+		await key("interact")
+		assert(player.held_item == item)
+		await go(hatch.badge.get_global_rect().get_center())
+		assert(hatch.player_near)
+		await key("interact")
+		assert(player.held_item.is_empty() and queue.orders.is_empty())
+		queue.delay = 0.0
+		queue.fill_orders()
+	assert(game.level_delivered == 5 and game.violations.wrong == 0)
+	print("ADVANCED ROUTES PASS 5/5 real input, collision, pickup and delivery")
+
 
 func play_shift() -> void:
+	# 按 0.25 秒逐帧模拟完整 360 秒：让订单靠时钟自然派发，使用真实交付和降压逻辑。
 	await start()
-	process_frame.connect(observe_shift)
-	var stations := {}
-	for unit in get_nodes_in_group("machines"):
-		stations[unit.flavor+"牛奶"] = unit
-	var rests := 0
-	var tries := 0
-	while not shift_finished() and tries < 65:
-		tries += 1
-		if game.cortisol >= 44 and game.level_time_left() > 13:
-			await go(pad.global_position)
-			if shift_finished(): break
-			assert(pad.player_near)
-			Input.action_press("rest")
-			await frames(309)
-			Input.action_release("rest")
-			rests += 1
-		if shift_finished(): break
-		await go(room.get_node("MilkSource").badge.get_global_rect().get_center())
-		if shift_finished(): break
-		await key("interact")
-		if shift_finished(): break
-		while not shift_finished() and queue.orders.is_empty():
-			await physics_frame
-		if shift_finished(): break
-		var chosen = queue.orders[0]
-		for order in queue.orders:
-			if chosen.time_left < 9.5 or (order.time_left>=9.5 and order.time_left<chosen.time_left):
-				chosen = order
-		var machine = stations[chosen.product]
-		await go(machine.get_node("MachineVisual").get_global_rect().get_center())
-		if shift_finished(): break
-		await key("interact")
-		await frames(ceili(machine.process_time*60) + 9)
-		if shift_finished(): break
-		await key("interact")
-		if shift_finished(): break
-		await go(room.get_node("DeliveryWindow").badge.get_global_rect().get_center())
-		if shift_finished(): break
-		await key("interact")
-	process_frame.disconnect(observe_shift)
-	print("FULL SHIFT  elapsed=",300-shift_time_left," delivered=",shift_delivered," rests=",rests)
-	assert(shift_finished() and shift_time_left <= 0.05)
-	assert(shift_delivered>0 and rests>0)
+	game.set_process(false)
+	for phase in [1,2,3]:
+		var issued := 0
+		var last_issue := 0.0
+		var opening: float = game.level_time_left()
+		var peak := 0
+		var prev_rest := 0.0
+		while game.phase_running:
+			var elapsed: float = opening - game.level_time_left()
+			peak = maxi(peak, queue.orders.size())
+			if queue.order_id != issued:
+				if issued > 0:
+					assert(elapsed - last_issue >= Flow.ORDER_GAPS[phase-1][issued-1] - 0.15)
+				issued = queue.order_id
+				last_issue = elapsed
+			if game.acceptance_paused() or game.cortisol >= 50:
+				prev_rest += 0.25
+				if prev_rest >= 5.0:
+					game.complete_rest()
+					prev_rest = 0.0
+			elif not queue.orders.is_empty() and queue.orders[0].time_left <= queue.order_duration - 4.0:
+				player.held_item = queue.orders[0].product
+				room.get_node("DeliveryWindow").deliver_item()
+			game._process(0.25)
+		Flow.check_result(game)
+		assert(issued == Flow.LIMITS[phase-1] and peak <= phase)
+		assert(game.level_time_left() == 0 and game.level_delivered >= game.goal())
+		assert(queue.orders.is_empty() and not queue.pending_arrival_cue and not queue.next_order_notice.visible)
+		if phase < 3:
+			Flow.close_result_and_prepare(game)
+		else:
+			Flow.confirm_result(game)
+	assert(game.game_finished and game.ending.stage not in ["failure", "archive_notice"])
+	print("FULL SHIFT PASS: 90/120/150 seconds, automatic 8/12/18 orders and final grading")
 
 
 func check() -> void:
@@ -434,7 +421,7 @@ func check() -> void:
 	var controls = room.get_node("HUD/PracticeControls")
 	var source = room.get_node("MilkSource")
 	assert(not guide.visible and not route.visible)
-	assert(not floor_art.mat_active())
+	assert(not room.get_node("BananaMachine").available)
 	assert(not controls.visible)
 	for item in ["原奶","红枣牛奶","巧克力牛奶","香蕉牛奶","原味牛奶","鸡蛋牛奶"]:
 		player.held_item = item
@@ -448,7 +435,7 @@ func check() -> void:
 	assert(not controls.visible and not route.visible)
 	assert(not player.carried.visible)
 	await go(source.badge.get_global_rect().get_center())
-	assert(floor_art.mat_penalties == 0)
+	assert(game.score == 32 and game.violations.discard == 1)
 	assert(source.player_near)
 	await key("interact")
 	assert(player.held_item=="原奶")
@@ -471,9 +458,9 @@ func check() -> void:
 	await go(delivery.badge.get_global_rect().get_center())
 	assert(delivery.player_near)
 	await key("interact")
-	assert(game.score==37 and game.cortisol==18 and player.held_item=="")
+	assert(game.score==35 and game.cortisol==18 and player.held_item=="")
 	assert(queue.orders.is_empty())
-	print("FIRST ORDER PASS  ",300-game.time_left)
+	print("FIRST ORDER PASS  ",360-game.time_left)
 	await frames(ceili(queue.delay * 60) + 5)
 	assert(queue.orders.size()==1 and queue.orders[0].id==2)
 	assert(not guide.visible and not route.visible)
@@ -481,10 +468,10 @@ func check() -> void:
 	game.set_process(false)
 	var expected_times := {"原味":3.0, "香蕉":3.8, "鸡蛋":4.4, "巧克力":5.0, "红枣":5.6}
 	for unit in get_nodes_in_group("machines"):
-		assert(unit.pickup_time == 6 and unit.process_time == expected_times[unit.flavor])
+		assert(unit.pickup_time == 7 and unit.process_time == expected_times[unit.flavor])
 		assert(unit.get_node("ProcessTimer").wait_time == unit.process_time)
-		assert(unit.get_node("PickupTimer").wait_time == 6)
-		if not unit.visible: continue
+		assert(unit.get_node("PickupTimer").wait_time == 7)
+		if not unit.available: continue
 		await go(unit.get_node("MachineVisual").get_global_rect().get_center())
 		assert(unit.player_near)
 	await go(room.get_node("MilkSource").badge.get_global_rect().get_center())
@@ -505,7 +492,7 @@ func check() -> void:
 	assert(player.held_item=="原奶")
 	await key("discard")
 	await key("interact")
-	assert(player.held_item=="" and game.cortisol==28 and game.score==37)
+	assert(player.held_item=="" and game.cortisol==28 and game.score==32)
 	await go(Vector2(160,320))
 	assert(pad.player_near)
 	assert(controls.visible and controls.current_tip == "rest")
@@ -540,33 +527,14 @@ func check() -> void:
 	print("TILE PASS")
 	await start()
 	game.set_process(false)
-	await go(floor_art.warning_mat.get_center())
-	assert(floor_art.mat_penalties == 0)
-	await go(Vector2(520,518))
-	Flow.advance(game)
-	assert(floor_art.mat_penalty == 5 and floor_art.mat_penalties == 0)
-	var old_score = game.score
-	var mat_center: Vector2 = floor_art.warning_mat.get_center()
-	for entry in range(1,5):
-		await go(mat_center)
-		await frames(22)
-		var expected_penalties := mini(3,entry)
-		assert(floor_art.mat_penalties == expected_penalties)
-		assert(game.score == old_score - 5*expected_penalties)
-		await go(mat_center + Vector2(0,66))
-		assert(not floor_art.on_mat)
-	print("WARNING MAT PASS: three entries deduct 5 each, standing and fourth entry do not")
-	await start()
-	assert(not game.run_state.tile_clue and floor_art.mat_penalties == 0)
-	game.set_process(false)
 	queue.tick(16.0)
 	assert(queue.orders.size()==1)
 	var old_card = queue.orders[0].panel
 	Flow.advance(game)
 	assert(queue.orders.size() == 2 and queue.order_id == 2 and queue.failed_count == 0)
-	assert(queue.orders[0].panel != old_card and queue.orders[0].time_left == 25 and queue.orders[1].time_left == 25)
-	assert(queue.orders[0].product == "巧克力牛奶" and queue.orders[1].product == "红枣牛奶")
-	assert(room.get_node("ChocolateMachine").visible and room.get_node("RedDateMachine").visible)
+	assert(queue.orders[0].panel != old_card and queue.orders[0].time_left == 22 and queue.orders[1].time_left == 22)
+	assert(queue.orders[0].product == "香蕉牛奶" and queue.orders[1].product == "巧克力牛奶")
+	assert(room.get_node("ChocolateMachine").available and not room.get_node("RedDateMachine").available)
 	await frames(4)
 	assert(not room.get_node("HUD/FirstOrderGuide").visible and not room.get_node("FirstOrderRoute").visible)
 	var first = queue.orders[0].panel.get_node("CardFace")
@@ -580,24 +548,24 @@ func check() -> void:
 		assert(is_zero_approx(face.position.y) and face.scale == Vector2.ONE and face.z_index == 0)
 		assert(is_zero_approx(face.get_node("ArrivalHighlight").modulate.a))
 	assert(queue.complete_order(queue.orders[0].product))
-	queue.tick(15.99)
+	queue.tick(10.49)
 	assert(queue.orders.size() == 1)
 	queue.tick(0.02)
-	assert(queue.orders.size() == 2 and queue.orders[1].time_left == 25)
+	assert(queue.orders.size() == 2 and queue.orders[1].time_left == 22)
 	assert(second.scale == Vector2.ONE and is_zero_approx(second.position.y))
 	queue.orders[1].time_left = 0.02
 	queue.tick(0.1)
 	assert(queue.failed_count == 1 and queue.level_failed == 1 and queue.orders.size() == 1)
-	assert(queue.order_id == 3 and is_equal_approx(queue.delay, 16.9))
+	assert(queue.order_id == 3 and is_equal_approx(queue.delay, 10.4))
 	Flow.advance(game)
 	assert(queue.orders.size() == 1 and queue.order_id == 1 and queue.failed_count == 1 and queue.level_failed == 0)
-	# 前三张依次派发，各有独立的 23 秒时限。每次都确认边界前没有偷跑。
+	# 前三张依次派发，各有独立的 16 秒时限。每次都确认边界前没有偷跑。
 	for next_id in [2, 3]:
 		queue.tick(Flow.ORDER_GAPS[2][next_id - 2] - 0.01)
 		assert(queue.orders.size() == next_id - 1 and queue.order_id == next_id - 1)
 		queue.tick(0.02)
 		assert(queue.orders.size() == next_id and queue.order_id == next_id)
-		assert(queue.orders[-1].id == next_id and queue.orders[-1].time_left == 23)
+		assert(queue.orders[-1].id == next_id and queue.orders[-1].time_left == 16)
 		assert(queue.orders[-2].time_left < queue.orders[-1].time_left)
 	# 最早一单在下一次派单之前自然超时，空位不能立即补满。
 	queue.tick(queue.orders[0].time_left + 0.01)
@@ -611,26 +579,25 @@ func check() -> void:
 	queue.tick(remaining_gap - 0.01)
 	assert(queue.orders.size() == 1 and queue.order_id == 3)
 	queue.tick(0.02)
-	assert(queue.orders.size() == 2 and queue.orders[1].id == 4 and queue.orders[1].time_left == 23)
+	assert(queue.orders.size() == 2 and queue.orders[1].id == 4 and queue.orders[1].time_left == 16)
 	# 一次长帧中即使两单同时超时，也只能派出一张新单。
-	queue.tick(23.2)
+	queue.tick(16.2)
 	assert(queue.orders.size() == 1 and queue.failed_count == 4 and queue.level_failed == 3 and game.cortisol == 55)
-	assert(queue.orders[0].id == 5 and queue.orders[0].time_left == 23)
+	assert(queue.orders[0].id == 5 and queue.orders[0].time_left == 16)
 	print("ORDER CAP PASS: staggered third level, expiry, delivery and long frame")
 	await start()
 	game.set_process(false)
-	for i in range(301*10):
-		if game.game_finished: break
+	for i in range(910):
+		if not game.phase_running: break
 		game._process(0.1)
-		if is_instance_valid(game.level_transition) and game.level_transition.is_result:
-			Flow.close_result_and_prepare(game)
-	print("IDLE RESULT  ",game.game_finished,"  ",game.cortisol,"  remaining ",game.time_left)
-	assert(game.game_finished and game.ending.stage == "failure")
+	assert(not game.game_finished and game.level_transition.is_result and not game.level_transition.passed)
+	Flow.confirm_result(game)
+	assert(game.current_phase == 1 and game.level_time_left() == 90 and game.cortisol == 15)
 	await play_guided_warmup()
 	await check_rest()
 	await play_unguided()
-	await check_final_cadence()
 	seed(59)
+	await check_paths()
 	await play_shift()
 	print("WORKSHOP PASS")
 	quit()

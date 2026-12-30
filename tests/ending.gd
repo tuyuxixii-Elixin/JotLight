@@ -40,17 +40,37 @@ func check_threshold(points: int):
 	Flow.advance(gm)
 	Flow.advance(gm)
 	gm.score = points
+	gm.level_delivered = gm.goal()
 	gm.time_left = 0.01
 	await process_frame
 	await process_frame
 	assert(gm.level_transition.is_result and gm.current_phase == 3 and gm.ending == null)
 	await press(gm.level_transition.next_button)
 	assert(gm.game_finished and not state.specimen)
-	if points == 58:
-		assert(gm.ending.stage == "failure" and gm.ending.dial == null)
-		assert("未达到考核标准" in gm.ending.caption.text and gm.ending.retry_button.visible)
-	else:
-		assert(gm.ending.stage == "final" and gm.ending.dial.text == "59.00")
+	var end = gm.ending
+	assert(end.stage == "final" and end.dial.text == "%.2f" % float(points))
+	end._process(1.0)
+	assert(end.dial.text == "59.00" and end.story_dialogue.speaker_name == "山羊广播")
+	end._process(end.rating_hold())
+	assert(end.stage == "papers" and end.story_dialogue.speaker_name == "林默")
+	assert(end.caption.text == {58:"为什么连这次也一样？", 59:"又是59.00……", 60:"怎么会……刚才明明不是这个分数。"}[points])
+	end._process(end.first_paper_hold())
+	assert("小数点" in end.caption.text)
+	# 图片和侧栏开关共用同一状态，点按不能误扫出文字。
+	assert(end.lamp_rail.visible and end.lamp.position.x > end.UV_BOUNDS.end.x)
+	await click(end.LAMP_BOUNDS.get_center())
+	assert(end.lamp_on and end.strip.marks.is_empty())
+	await click(end.LAMP_BOUNDS.get_center())
+	assert(not end.lamp_on and not end.strip.held)
+	# 灯具本身可直接拖到纸上，不必先点击开关。
+	await mouse(end.LAMP_BOUNDS.get_center(), "down")
+	await mouse(end.UV_BOUNDS.get_center(), "move")
+	await mouse(end.UV_BOUNDS.get_center() - Vector2(120, 0), "move")
+	await mouse(end.UV_BOUNDS.get_center() - Vector2(120, 0), "up")
+	assert(end.stage == "revealed" and end.strip.complete)
+	end.toggle_lamp()
+	assert(not end.lamp_on and not end.lamp_rail.visible and not end.lamp_beam.visible)
+	assert(end.strip.visible and end.next_button.visible)
 
 func check_pressure(level: int, points: int):
 	state.begin_exam(true,true,true)
@@ -63,7 +83,7 @@ func check_pressure(level: int, points: int):
 		gm.score = -1
 		assert(gm.score == 0)
 		gm.update_score()
-		assert(gm.score_label.text == "0")
+		assert(gm.score_label.text == "0.00")
 		gm.score = 101
 		assert(gm.score == 100)
 	gm.change_cortisol(99)
@@ -73,16 +93,19 @@ func check_pressure(level: int, points: int):
 	assert(gm.current_phase == level and gm.score == points and gm.cortisol == 99)
 	gm.change_cortisol(1)
 	assert(gm.game_finished and not paused and gm.level_transition == null and gm.order_manager.orders.is_empty())
-	assert(gm.ending.stage == "failure" and gm.ending.dial == null and gm.ending.retry_button.visible)
-	assert("皮质醇" in gm.ending.caption.text and "100" in gm.ending.caption.text)
-	assert(state.cortisol == 100 and state.estimated_score == points and not state.specimen)
+	assert(gm.ending.stage == "archive_notice" and gm.ending.dial == null)
+	assert("校准度满值" in gm.ending.caption.text)
+	assert(state.cortisol == 100 and state.estimated_score == points and state.specimen)
+	gm.ending._process(9.0)
+	assert(gm.ending.stage == "archive" and not gm.ending.archive_from_review)
+	assert("No.032" in gm.ending.archive_status.text and gm.ending.retry_button.visible)
 
 func check_score_limits():
 	# 直接提交异常成绩也必须保护结算数据。
 	state.record_result(-1, 0)
-	assert(state.estimated_score == 0 and state.is_exam_failed() and not state.specimen)
+	assert(state.estimated_score == 0 and not state.is_exam_failed() and not state.specimen)
 	state.record_result(101, 0)
-	assert(state.estimated_score == 100 and not state.is_exam_failed() and state.specimen)
+	assert(state.estimated_score == 100 and not state.is_exam_failed() and not state.specimen)
 	state.begin_exam(true,true,true)
 	change_scene_to_file("res://scenes/workroom.tscn")
 	await scene_changed
@@ -92,12 +115,12 @@ func check_score_limits():
 	var player = current_scene.get_node("Player")
 	var orders = gm.order_manager
 	Flow.begin(gm)
-	assert(gm.score == 34 and gm.score_label.text == "34")
+	assert(gm.score == 35 and gm.score_label.text == "35.00")
 	# 从实际初始分开始，把各关订单全部交完。这里只隔离压力扣分，休息实操由 workshop 覆盖。
 	for level in [1, 2, 3]:
 		if level > 1:
 			Flow.advance(gm)
-		var budget: int = [7, 7, 8][level - 1]
+		var budget: int = [8, 12, 18][level - 1]
 		assert(orders.order_limit() == budget)
 		for number in range(1, budget + 1):
 			if orders.orders.is_empty():
@@ -110,25 +133,27 @@ func check_score_limits():
 			player.held_item = orders.orders[0].product
 			delivery.deliver_item()
 			assert(gm.level_delivered == number and player.held_item.is_empty())
-			assert(gm.score == before + 3 and gm.score_label.text == str(gm.score))
+			assert(gm.score == mini(before + 3, 100) and gm.score_label.text == "%.2f" % float(gm.score))
 			if gm.cortisol >= 15:
 				gm.change_cortisol(-15)
-		assert(gm.score == [55, 76, 100][level - 1])
+		assert(gm.score == [59, 95, 100][level - 1])
 		orders.tick(30.0)
 		assert(orders.order_id == budget and orders.orders.is_empty() and orders.next_order_notice.visible)
 		assert("已派完" in orders.next_order_notice.text)
-	assert(delivery.delivered_count == 22 and orders.failed_count == 0)
-	assert(gm.score == 100 and gm.score_label.text == "100")
+	assert(delivery.delivered_count == 38 and orders.failed_count == 0)
+	assert(gm.score == 100 and gm.score_label.text == "100.00")
 	gm.time_left = 0.01
 	await process_frame
 	await process_frame
 	Flow.confirm_result(gm)
-	assert(gm.ending.stage == "archive" and state.specimen and state.estimated_score == 100)
-	assert(gm.ending.page.get_children().any(func(node): return node is Label and "100.00" in node.text))
-	print("SCORE PASS: 34 + 22 x 3, budgets 7/7/8, 55/76/100, archive")
+	assert(gm.ending.stage == "final" and not state.specimen and state.estimated_score == 100)
+	assert(gm.ending.dial.text == "100.00")
+	print("SCORE PASS: 35 + 38 x 3, budgets 8/12/18, 59/95/100, final rating")
 
 func check():
 	state = root.get_node("RunState")
+	state.records.directory += "ending_checks_%s/" % Time.get_ticks_usec()
+	assert(DirAccess.make_dir_recursive_absolute(state.records.directory) == OK)
 	await check_score_limits()
 	for level in [1, 2, 3]:
 		for points in [90, 100]:
@@ -146,6 +171,7 @@ func check():
 	gm.score = 85
 	Flow.advance(gm)
 	Flow.advance(gm)
+	gm.level_delivered = gm.goal()
 	gm.time_left = 0.01
 	await process_frame
 	await process_frame
@@ -155,7 +181,7 @@ func check():
 	offset = end.page.global_position
 	assert(end.stage == "final" and not current_scene.get_node("HUD/OrderContainer").visible)
 	assert(not current_scene.get_node("Player").can_process())
-	assert(end.dial.text == "59.00")
+	assert(end.dial.text == "85.00")
 	await create_timer(end.rating_hold() + 0.1).timeout
 	assert(end.stage == "papers" and not end.strip.visible)
 	await press(end.lamp)
@@ -172,11 +198,8 @@ func check():
 	await mouse(origin + Vector2(399,0),"move")
 	await mouse(origin + Vector2(399,0),"up")
 	assert(end.stage == "revealed" and end.strip.complete)
-	var calibration_text := ""
-	for child in end.strip.get_children():
-		if child is Label:
-			calibration_text += child.text
-	assert("自动校准已启用" in calibration_text and "复检" in calibration_text and "±" not in calibration_text)
+	var calibration_text: String = end.strip.message.replace("\n", "")
+	assert("已锁定复检队列" in calibration_text and "公示定级固定为59.00" in calibration_text and "阶段生产记录不参与最终定级" in calibration_text)
 	await press(end.next_button)
 	assert(state.has_bell and end.stage == "bell" and "铃铛" in end.caption.text)
 	await create_timer(2.1 + end.recall_hold()).timeout
@@ -205,12 +228,15 @@ func check():
 	Flow.advance(gm)
 	Flow.advance(gm)
 	gm.score = 86
+	gm.level_delivered = gm.goal()
 	gm.time_left = 0.01
 	await process_frame
 	await process_frame
 	Flow.confirm_result(gm)
-	assert(gm.ending.stage == "archive")
-	assert(state.specimen and state.estimated_score == 86 and gm.cortisol == 0)
+	assert(gm.ending.stage == "final")
+	assert(not state.specimen and state.estimated_score == 86 and gm.cortisol == 0)
+	gm.ending.show_archive_notice()
+	gm.ending.finish_review_archive()
 	await press(gm.ending.title_button)
 	assert(gm.ending.stage == "title")
 	await click(Vector2(220,456))
@@ -221,7 +247,10 @@ func check():
 	assert(current_scene.stage == "title")
 	offset = current_scene.page.global_position
 	await click(Vector2(170,633))
-	assert(current_scene.stage == "final" and current_scene.dial.text == "59.00")
+	assert(current_scene.stage == "final" and current_scene.dial.text == "%.2f" % float(state.estimated_score))
+	current_scene.show_gate()
+	await click(current_scene.BELL)
+	assert(current_scene.stage == "pass")
 	current_scene.show_gate()
 	await click(current_scene.SENSOR)
 	assert(current_scene.stage == "pass")

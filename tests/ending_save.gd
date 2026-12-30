@@ -38,6 +38,8 @@ func reload_ending() -> void:
 
 func check() -> void:
 	var run = root.get_node("RunState")
+	run.records.directory += "ending_save_%s/" % Time.get_ticks_usec()
+	assert(DirAccess.make_dir_recursive_absolute(run.records.directory) == OK)
 	run.begin_exam(true, true, true)
 	change_scene_to_file("res://scenes/workroom.tscn")
 	await scene_changed
@@ -51,6 +53,7 @@ func check() -> void:
 	current_scene.get_node("DeliveryWindow").delivered_count = 12
 	game.order_manager.failed_count = 2
 	game.order_manager.rhythm = false
+	game.level_delivered = game.goal()
 	game.time_left = 0
 	game.end_level()
 	Flow.confirm_result(game)
@@ -60,6 +63,7 @@ func check() -> void:
 	await reload_ending()
 	assert(run.estimated_score == 70 and run.cortisol == 10 and run.has_bell)
 	assert(current_scene.dial.text == "59.00")
+	assert(current_scene.story_dialogue.speaker_name == "山羊广播")
 	current_scene._process(current_scene.rating_hold())
 	current_scene.enable_lamp()
 	current_scene.strip.sweep(Vector2(10, 40), Vector2(80, 40))
@@ -71,6 +75,7 @@ func check() -> void:
 	paused = false
 	await reload_ending()
 	assert(current_scene.strip.visible and current_scene.strip.marks == mask)
+	assert(current_scene.story_dialogue.speaker_name == "林默")
 	current_scene.enable_lamp()
 	await reload_ending()
 	assert(not current_scene.strip.visible and current_scene.strip.marks == mask)
@@ -93,7 +98,7 @@ func check() -> void:
 	assert(not current_scene.dragging and current_scene.art.bell == current_scene.BELL)
 	paused = false
 	await reload_ending()
-	assert(current_scene.stage == "gate" and not current_scene.dialogue.visible)
+	assert(current_scene.stage == "gate" and not current_scene.dialogue.is_visible_in_tree())
 	# 场景切换时齿轮短暂隐藏，第一个渲染帧完成后才可点。
 	await process_frame
 	await process_frame
@@ -114,24 +119,24 @@ func check() -> void:
 	assert(current_scene.art.opening == 1 and current_scene.caption.text == "阿泽？")
 	current_scene._process(2.0)
 	await reload_ending()
-	assert(current_scene.stage == "black")
+	assert(current_scene.stage == "echo" and current_scene.art.entry_progress > 0.5)
 	current_scene._process(1.1)
 	await reload_ending()
 	assert(current_scene.stage == "gallery" and current_scene.next_button.disabled)
-	run.record_result(90, 15)
-	current_scene.show_archive()
-	var has_archive_voice: bool = current_scene.voice.duration_for("archive_complete") > 0.0
-	if has_archive_voice:
-		assert(current_scene.voice.playback_snapshot().get("id") == "archive_complete")
+	run.record_result(85, 100)
+	current_scene.show_archive_notice(false)
+	await reload_ending()
+	assert(current_scene.stage == "archive_notice" and "校准度满值" in current_scene.caption.text)
+	current_scene.finish_review_archive()
 	await reload_ending()
 	assert(current_scene.archive_status.visible)
-	if has_archive_voice:
-		assert(current_scene.voice.playing and current_scene.voice.active_id == "archive_complete")
-	run.record_result(85, 100)
+	assert("No.032" in current_scene.archive_status.text and not current_scene.archive_from_review)
+	assert(current_scene.late_ambience.playing and run.specimen and run.soundtrack.track == "archive")
+	run.record_result(85, 30, true)
 	current_scene.show_failure()
 	assert(not current_scene.voice.playing)
 	await reload_ending()
-	assert("皮质醇" in current_scene.caption.text and current_scene.retry_button.visible)
+	assert("有效交付量" in current_scene.caption.text and current_scene.retry_button.visible)
 	current_scene.title_button.pressed.emit()
 	assert(current_scene.stage == "title" and run.records.location() == "title")
 	assert(run.records.snapshot().is_empty())

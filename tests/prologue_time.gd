@@ -8,7 +8,7 @@ func check():
 	await scene_changed
 	var room = current_scene
 	await process_frame
-	assert(room.reel.shot == "paper")
+	assert(room.reel.shot == "dawn" and room.dialogue.speaker.text == "牧场广播")
 	var intro_time := 0.0
 	for cue in ["door_departure","door_wind","gate_open"]:
 		assert(room.sound.tracks[cue].stream.get_length() > 0.0)
@@ -49,6 +49,7 @@ func check():
 	room.found["letter"] = true
 	room.state.has_bell = true
 	room.has_room_key = true
+	room.rules_read = true
 	room.refresh()
 	room.bed()
 	room.close()

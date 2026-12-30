@@ -123,6 +123,8 @@ func walk(point: Vector2) -> void:
 
 
 func record() -> void:
+	root.get_node("RunState").records.directory = "res://.godot/workshop_record/"
+	DirAccess.make_dir_recursive_absolute(root.get_node("RunState").records.directory)
 	change_scene_to_file("res://scenes/workroom.tscn")
 	await scene_changed
 	room = current_scene
@@ -164,7 +166,7 @@ func record() -> void:
 	await seconds(3.15)
 	assert(plain.is_finished)
 
-	explain("3  取出成品", ["E"], "等机器亮绿灯，空手靠近并按 E。成品只保留 6 秒。")
+	explain("3  取出成品", ["E"], "等机器亮绿灯，空手靠近并按 E。第一关成品保留 7 秒，之后保留 3 秒。")
 	await seconds(0.65)
 	await tap("interact")
 	assert(player.held_item == "原味牛奶")
@@ -177,7 +179,7 @@ func record() -> void:
 	assert(dispatch.delivered_count == 1)
 	await seconds(1.1)
 
-	explain("拿错时腾出手", ["Q"], "按 Q 丢弃手里的原奶或成品，丢掉的不能捡回。")
+	explain("拿错时腾出手", ["Q"], "按 Q 丢弃手里的原奶或成品，每瓶扣 3 分。")
 	await walk(intake.badge.get_global_rect().get_center())
 	await tap("interact")
 	assert(player.held_item == "原奶")
@@ -186,12 +188,12 @@ func record() -> void:
 	assert(player.held_item.is_empty())
 	await seconds(1.0)
 
-	explain("去左侧休息垫", ["鼠标左键"], "点击左侧棕色休息垫走过去。拿着原奶或成品也能休息。")
+	explain("去左侧休息垫", ["鼠标左键"], "点左侧休息垫，空手站好。中途离开会取消本次休息。")
 	await walk(rest.get_node("Prompt").get_global_rect().get_center())
 	assert(rest.player_near)
 	await seconds(1.1)
 
-	explain("降低皮质醇", ["空格"], "持续按住空格，每满 5 秒降低 15 点皮质醇。考核和订单照常计时。")
+	explain("降低皮质醇", ["空格"], "空手长按空格 5 秒。连续休息依次恢复 15、10、5、0 点。第二关起每次扣 3 分。")
 	var before_rest: int = game.cortisol
 	Input.action_press("rest")
 	await seconds(5.25)

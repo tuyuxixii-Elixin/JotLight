@@ -7,6 +7,8 @@ func _initialize() -> void:
 
 
 func check() -> void:
+	root.get_node("RunState").records.directory = "res://.godot/motion_tests/"
+	DirAccess.make_dir_recursive_absolute(root.get_node("RunState").records.directory)
 	change_scene_to_file("res://scenes/workroom.tscn")
 	await scene_changed
 	current_scene.get_node("StartScreen").start_game()
@@ -40,7 +42,9 @@ func check() -> void:
 		assert(not player.carried.visible and not player.hands.visible)
 	var art := {}
 	var signs := {}
-	Flow.advance(game)
+	for count in [2, 4]:
+		assert(get_nodes_in_group("machines").filter(func(m): return m.available).size() == count)
+		Flow.advance(game)
 	await physics_frame
 	for m in get_nodes_in_group("machines"):
 		assert(m.sign.texture != null and m.sign.visible)

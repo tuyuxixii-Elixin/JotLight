@@ -36,7 +36,7 @@ func reload_checkpoint(stage: String) -> void:
 func run_checks() -> void:
 	state = root.get_node("RunState")
 	records = state.records
-	records.directory = "user://test_workshop_saves/"
+	records.directory = "res://.godot/test_workshop_saves/"
 	DirAccess.make_dir_recursive_absolute(records.directory)
 	state.workshop_tutorial_seen = false
 	change_scene_to_file("res://scenes/workroom.tscn")
@@ -68,15 +68,14 @@ func run_checks() -> void:
 	game.practice_overlay.delivered_order()
 	room.get_node("Player").held_item = "原奶"
 	await reload_checkpoint("practice")
-	assert(game.practice_overlay.delivered == 1 and game.order_manager.has_order_for("香蕉牛奶"))
+	assert(game.practice_overlay.delivered == 1 and game.order_manager.has_order_for("鸡蛋牛奶"))
 	assert(room.get_node("Player").held_item == "原奶")
-	game.practice_overlay.delivered_order()
 	game.practice_overlay.delivered_order()
 	await reload_checkpoint("practice")
 	assert(game.practice_overlay.step == game.practice_overlay.Step.DISCARD)
 	room.get_node("Player").item_discarded.emit("原奶")
 	await reload_checkpoint("ready")
-	assert(game.practice_completed and game.level_transition.duration == 100)
+	assert(game.practice_completed and game.level_transition.duration == 90)
 	game.level_transition.start_countdown()
 	state.menu.open()
 	await create_timer(1.2).timeout
@@ -89,11 +88,16 @@ func run_checks() -> void:
 	game.change_cortisol(20)
 	game.change_cortisol(-15)
 	assert(game.score == 48)
-	game.time_left = 200.0
+	game.level_delivered = game.goal()
+	game.time_left = 270.0
 	game.end_level()
 	await reload_checkpoint("result")
 	assert(game.level_transition.is_result and game.level_transition.score == 48)
-	game.advance_level()
+	game.level_transition.next_button.pressed.emit()
+	await reload_checkpoint("result")
+	assert(game.level_transition.result_index == 1)
+	while is_instance_valid(game.level_transition) and game.level_transition.is_result:
+		game.level_transition.next_button.pressed.emit()
 	assert(records.chapter(3).data.score == 48)
 	game.level_briefing.get_node("AdvancedTutorial").show_page(3)
 	await reload_checkpoint("briefing")
@@ -123,14 +127,14 @@ func run_checks() -> void:
 	overloaded.state_elapsed = 0.75
 	var floor_art = room.get_node("WorkshopFloor")
 	floor_art.tile_steps = 3
-	floor_art.mat_penalties = 2
+	game.violations.rest = 2
 	await reload_checkpoint("running")
 	queue = game.order_manager
 	assert(not queue.rhythm and queue.orders.size() == 2)
-	assert(queue.order_id == 2 and is_equal_approx(queue.delay, 8.625))
-	assert(queue.orders[1].product == "红枣牛奶" and queue.orders[1].time_left == 17.625)
+	assert(queue.order_id == 2 and is_equal_approx(queue.delay, 3.125))
+	assert(queue.orders[1].product == "巧克力牛奶" and queue.orders[1].time_left == 14.625)
 	assert(game.score == 48 and game.cortisol == 30 and 30 in game.triggered_levels)
-	assert(room.get_node("WorkshopFloor").mat_penalties == 2 and state.tile_clue)
+	assert(game.violations.rest == 2 and state.tile_clue)
 	player = room.get_node("Player")
 	assert(player.position == Vector2(598, 573) and player.held_item == "巧克力牛奶")
 	assert(player.cooldown == 1.125)
@@ -145,13 +149,18 @@ func run_checks() -> void:
 	for i in 20:
 		await process_frame
 	assert(not overloaded.overloaded and game.score == 48)
-	game.time_left = 100.0
+	game.level_delivered = game.goal()
+	game.time_left = 150.0
 	game.end_level()
-	game.advance_level()
+	game.level_transition.next_button.pressed.emit()
+	await reload_checkpoint("result")
+	assert(game.level_transition.result_index == 1)
+	while is_instance_valid(game.level_transition) and game.level_transition.is_result:
+		game.level_transition.next_button.pressed.emit()
 	assert(records.chapter(4).data.phase == 3)
 	await reload_checkpoint("ready")
 	assert(room.get_node("ChocolateMachine").visible)
-	assert(room.get_node("MilkSource").position == Vector2(640, 201))
+	assert(room.get_node("MilkSource").position == Vector2(640, 221))
 	game.begin_level()
 	game._process(8.75)
 	assert(game.order_manager.orders.size() == 2)
@@ -159,23 +168,24 @@ func run_checks() -> void:
 	assert(game.order_manager.orders[1].id == 2)
 	for phase in [1, 2, 3]:
 		records.travel({"kind": "exam", "data": {"phase": phase, "rhythm": true,
-			"chapter_start": true, "score": 34 + 15 * (phase - 1), "cortisol": 15}})
+			"chapter_start": true, "score": [35,45,59][phase - 1], "cortisol": 15}})
 		await scene_changed
 		room = current_scene
 		game = room.get_node("GameManager")
-		assert(paused and game.current_phase == phase and game.level_time_left() == 100)
+		assert(paused and game.current_phase == phase and game.level_time_left() == game.round_duration())
 		if phase == 1:
 			assert(game.menu_snapshot().stage == "manual")
 			continue
-		assert(game.level_transition.level == phase and game.score == 34 + 15 * (phase - 1))
+		assert(game.level_transition.level == phase and game.score == [35,45,59][phase - 1])
 		game.begin_level()
-		station = room.get_node("RedDateMachine")
+		station = room.get_node("RedDateMachine" if phase == 3 else "ChocolateMachine")
 		station.has_milk = true
-		station.steps = 1
+		station.steps = 1 if phase == 3 else 0
 		station.get_node("ProcessTimer").start(3.0)
 		await reload_checkpoint("running")
-		station = room.get_node("RedDateMachine")
-		assert(station.method == station.DOUBLE and station.steps == 1)
+		station = room.get_node("RedDateMachine" if phase == 3 else "ChocolateMachine")
+		assert(station.method == (station.DOUBLE if phase == 3 else station.HOLD))
+		assert(station.steps == (1 if phase == 3 else 0))
 		assert(station.get_node("ProcessTimer").time_left == 3.0)
 	print("WORKSHOP SAVE PASS")
 	quit()
