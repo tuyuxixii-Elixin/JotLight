@@ -62,5 +62,11 @@ func turn(index: int, step: int) -> void:
 func combination() -> String:
 	return "%d%d%d" % digits
 
+func restore_combination(value: String) -> void:
+	if value.length() != digits.size(): return
+	for i in digits.size():
+		digits[i] = int(value[i])
+		windows[i].text = str(digits[i])
+
 func focus_first() -> void:
 	wheels[0].grab_focus()

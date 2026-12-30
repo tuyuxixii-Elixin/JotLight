@@ -14,6 +14,12 @@ const RUST := "923f2c"
 const BELL := Vector2(245, 541)
 const SENSOR := Vector2(970, 334)
 const GOAT := "山羊评委    /    广播"
+const SAVE_LABELS := {
+	"final": "最终定级", "papers": "核对评分单", "revealed": "评分单密信",
+	"bell": "阿泽的铃铛", "recall": "复检广播", "gate": "终审门禁",
+	"pass": "终审通道", "echo": "通道回声", "black": "通道回声",
+	"end": "第一章 完", "failure": "考核失败", "archive": "标本档案",
+}
 var delivered := 0
 var failed := 0
 var rhythm_mode := true
@@ -52,12 +58,79 @@ func _ready():
 	center_stage()
 	if get_tree().current_scene == self:
 		show_title(OS.is_debug_build() and scene_file_path == "res://scenes/ending.tscn")
-	elif state.is_exam_failed():
+		return
+	if state.is_exam_failed():
 		show_failure()
 	elif state.specimen:
 		show_archive()
 	else:
 		show_final_rating()
+	state.unlock_chapter(4)
+
+
+func menu_snapshot() -> Dictionary:
+	var data := {
+		"stage": stage, "label": SAVE_LABELS.get(stage, "标题画面"),
+		"elapsed": elapsed, "art_time": art.time,
+		"delivered": delivered, "failed": failed, "rhythm": rhythm_mode,
+	}
+	if stage in ["papers", "revealed"]:
+		# 用数字数组保留已照过的格子，避免 JSON 把字典整型键转为字符串。
+		data["marks"] = strip.marks.keys()
+		data["lamp"] = strip.visible
+	return data
+
+
+func restore_menu_snapshot(data: Dictionary) -> void:
+	delivered = int(data.get("delivered", 0))
+	failed = int(data.get("failed", 0))
+	rhythm_mode = bool(data.get("rhythm", true))
+	var saved_stage := str(data.get("stage", "title"))
+	match saved_stage:
+		"failure": show_failure()
+		"archive": show_archive()
+		"final": show_final_rating()
+		"papers", "revealed":
+			show_papers()
+			var marks := {}
+			for cell in data.get("marks", []):
+				marks[int(cell)] = true
+			strip.prepare("", marks, saved_stage == "revealed")
+			if saved_stage == "revealed" or data.get("lamp", false):
+				enable_lamp()
+			if saved_stage == "revealed":
+				reveal()
+		"bell", "recall":
+			show_bell(false)
+			if saved_stage == "recall":
+				show_recall()
+		"gate", "pass", "echo":
+			show_gate()
+			if saved_stage != "gate":
+				unlock(false)
+			if saved_stage == "echo":
+				art.opening = 1.0
+				show_echo(false)
+		"black": set_stage("black")
+		"end": show_end()
+		_: show_title()
+	elapsed = maxf(0.0, float(data.get("elapsed", 0.0)))
+	art.time = maxf(0.0, float(data.get("art_time", 0.0)))
+	# 立即定位动画、字幕和门缝，不额外推进时钟或重播转场音效。
+	_process(0.0)
+
+
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_PAUSED:
+		return
+	# Esc 可能在拖铃铛或扫纸角的途中按下，菜单会接到后续的鼠标抬起事件。
+	if dragging:
+		dragging = false
+		art.bell = BELL
+		mouse_default_cursor_shape = CURSOR_ARROW
+	if stage == "papers" and strip.held:
+		strip.held = false
+		strip.queue_redraw()
 
 
 func center_stage():
@@ -193,10 +266,18 @@ func reveal():
 	next_button = button("收起评分单",Rect2(541,661,198,47),show_bell,true)
 
 
-func show_bell():
+func show_bell(play_sound := true):
 	set_stage("bell")
-	cue.chime()
+	if play_sound:
+		cue.chime()
 	show_dialogue("阿泽的铃铛清响了一声，像在催我。")
+
+
+func show_recall():
+	stage = "recall"
+	elapsed = 0
+	dialogue.set_speaker("山羊广播")
+	caption.text = "编号 059，已列入复检队列。请前往复检室。"
 
 
 func show_gate():
@@ -218,6 +299,8 @@ func show_dialogue(text: String, bounds := DialogueView.BOUNDS) -> void:
 
 func _input(event: InputEvent):
 	if stage != "gate" or not event is InputEventMouse:
+		return
+	if state.menu_blocks_input(event):
 		return
 	var point: Vector2 = page.get_global_transform_with_canvas().affine_inverse() * event.position
 	var near: bool = point.distance_to(SENSOR) <= 79
@@ -241,16 +324,27 @@ func _input(event: InputEvent):
 	get_viewport().set_input_as_handled()
 
 
-func unlock():
+func unlock(play_sound := true):
 	stage = "pass"
 	dragging = false
 	mouse_default_cursor_shape = CURSOR_ARROW
 	elapsed = 0
 	art.bell = BELL
 	art.unlocked = true
-	cue.chime()
+	if play_sound:
+		cue.chime()
 	caption.text = ""
 	dialogue.hide()
+
+
+func show_echo(play_sound := true):
+	stage = "echo"
+	elapsed = 0
+	cue.volume_db = -8.0
+	if play_sound:
+		cue.chime()
+	dialogue.show()
+	caption.text = "通道深处，传来一声一模一样的铃声。"
 
 
 func _process(delta: float):
@@ -261,10 +355,7 @@ func _process(delta: float):
 				show_papers()
 		"bell":
 			if elapsed >= 1.9:
-				stage = "recall"
-				elapsed = 0
-				dialogue.set_speaker("山羊广播")
-				caption.text = "编号 059，已列入复检队列。请前往复检室。"
+				show_recall()
 		"recall":
 			if elapsed >= 3.1:
 				show_gate()
@@ -279,12 +370,7 @@ func _process(delta: float):
 		"pass":
 			art.opening = smoothstep(1.0,3.2,elapsed)
 			if elapsed >= 4.0:
-				stage = "echo"
-				elapsed = 0
-				cue.volume_db = -8.0
-				cue.chime()
-				dialogue.show()
-				caption.text = "通道深处，传来一声一模一样的铃声。"
+				show_echo()
 		"echo":
 			if elapsed >= 2.6:
 				caption.text = "阿泽？"

@@ -27,7 +27,7 @@ func _ready() -> void:
 	shade.size = size
 	add_child(shade)
 	label(self, "第一关操作教学", Rect2(220, 27, 840, 50), 36, GOLD)
-	label(self, "F11 / Alt + Enter 切换全屏", Rect2(940, 39, 292, 30), 16)
+	label(self, "F11 / Alt + Enter 切换全屏", Rect2(892, 39, 292, 30), 16)
 	for index in TABS.size():
 		var tab := make_button(TABS[index], Rect2(88 + 280 * index, 98, 264, 46), show_page.bind(index))
 		tab.name = "Lesson%d" % index
@@ -314,9 +314,3 @@ func close() -> void:
 	hide()
 	dismissed.emit()
 	queue_free()
-
-
-func _input(event: InputEvent) -> void:
-	if visible and event.is_action_pressed("ui_cancel"):
-		get_viewport().set_input_as_handled()
-		close()
