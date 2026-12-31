@@ -362,14 +362,15 @@ func show_title(preview := false):
 	lead.size = Vector2(428,642)
 	lead.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	page.add_child(lead)
-	UI.image(page,"title",Rect2(88,226,710,157))
-	button("开始游戏", Rect2(100,435,235,58),start_over,true).grab_focus()
-	label("F11 / Alt + Enter 切换全屏", Rect2(101,506,405,34),16,"dbc8a2",HORIZONTAL_ALIGNMENT_LEFT)
+	# 标题、开始按钮和操作提示共用左侧封面的中轴，右侧留给林默。
+	UI.image(page,"title",Rect2(42,149,762,264))
+	button("开始游戏",Rect2(282,449,282,66),start_over,true).grab_focus()
+	label("F11 / Alt + Enter 切换全屏",Rect2(223,529,400,34),17,"e4c998")
 	if preview:
-		label("编辑器试玩",Rect2(100,565,280,38),16,"94b2ae",HORIZONTAL_ALIGNMENT_LEFT)
-		button("终审门禁",Rect2(100,610,165,48),show_final_rating)
-		button("标本结局",Rect2(282,610,165,48),show_archive)
-		button("后半场试玩",Rect2(464,610,165,48),preview_story)
+		label("编辑器试玩",Rect2(283,566,280,38),16,"94b2ae")
+		button("终审门禁",Rect2(158,610,166,48),show_final_rating)
+		button("标本结局",Rect2(340,610,166,48),show_archive)
+		button("后半场试玩",Rect2(522,610,166,48),preview_story)
 
 
 func summary(x: int,y: int,width: int):
@@ -732,8 +733,7 @@ func show_archive(play_music := true, from_review := false):
 
 func show_end():
 	set_stage("end")
-	UI.image(page,"hoof_stamp",Rect2(575,61,130,130))
-	UI.image(page, "title", Rect2(425, 177, 430, 89))
+	UI.image(page, "title", Rect2(371, 55, 538, 186))
 	label("第一章  完",Rect2(100,263,1080,36),25,GOLD)
 	label("已进入终审区",Rect2(180,303,920,34),20,GOLD)
 	label("最终定级  %.2f" % float(state.FINAL_SCORE),Rect2(180,346,920,48),22)

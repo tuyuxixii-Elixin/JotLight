@@ -88,9 +88,6 @@ func action_button(node_name: String, words: String, action: Callable) -> Button
 	button.position = Vector2(110, 484)
 	button.add_theme_font_size_override("font_size", 23)
 	UI.skin(button)
-	# 按钮下缘是铆钉底座，文字在绿色按钮面内居中。
-	for state in ["normal", "hover", "pressed", "disabled"]:
-		button.get_theme_stylebox(state).content_margin_bottom = 6.0
 	button.pressed.connect(action)
 	confirmation_card.add_child(button)
 	button.grab_focus()

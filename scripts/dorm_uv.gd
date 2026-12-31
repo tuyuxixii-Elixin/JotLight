@@ -9,7 +9,7 @@ func _ready() -> void:
 func _draw() -> void:
 	if message.is_empty(): return
 	var metal := message == "059"
-	var font := ThemeDB.fallback_font
+	var font := get_theme_default_font()
 	var px := 36 if metal else 21
 	var stride := size.x / message.length()
 	for i in message.length():
@@ -22,7 +22,7 @@ func _draw() -> void:
 		var glow := Color("7448dc") if metal else Color("d9c0ff")
 		for j in range(5,0,-1):
 			draw_circle(center, stride * 0.49 + 2.5 * j, Color(glow, 0.13), true, -1, true)
-		var pos := Vector2(x - 22.0, center.y + px * 0.36)
+		var pos := Vector2(x - 22.0, center.y + (font.get_ascent(px) - font.get_descent(px)) * 0.5)
 		draw_string_outline(font, pos, message[i], HORIZONTAL_ALIGNMENT_CENTER, 44, px, 3, Color("20122b" if metal else "e3d4ff"))
 		draw_string(font, pos, message[i], HORIZONTAL_ALIGNMENT_CENTER, 44, px, col)
 

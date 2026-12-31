@@ -6,7 +6,6 @@ const Machine = preload("res://scripts/plain_machine.gd")
 const Player = preload("res://scripts/player.gd")
 const LevelArt = preload("res://scripts/workshop_level_art.gd")
 const Orders = preload("res://scripts/order_manager.gd")
-const TITLE := "res://assets/ui/title_scratched.svg"
 const PAPER := Color("f4e0ba")
 const INK := Color("3c291a")
 const FIR := Color("174a3b")
@@ -81,11 +80,8 @@ static func cover(parent: Node, heading: String) -> void:
 	shade.color = Color("0a1c19")
 	shade.size = Vector2(1280, 720)
 	parent.add_child(shade)
-	var title := UI.image(parent, "title", Rect2(93, 14, 360, 74))
-	if ResourceLoader.exists(TITLE):
-		title.texture = load(TITLE)
-	title.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	label(parent, heading, Rect2(478, 28, 360, 46), 25, GOLD)
+	UI.image(parent, "title", Rect2(92, 5, 276, 94))
+	label(parent, heading, Rect2(460, 28, 360, 46), 25, GOLD)
 
 
 func setup(kind: Lesson, mode: bool, phase := 0) -> void:

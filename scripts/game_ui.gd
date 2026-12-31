@@ -21,7 +21,7 @@ static func emblem(parent: Node, rect: Rect2) -> TextureRect:
 
 
 static func tex(key: String) -> Texture2D:
-	if key == "title": return preload("res://assets/ui/title_scratched.svg")
+	if key == "title": return load("res://assets/ui/title_ledger.png")
 	return load("res://assets/ui/ui_" + key + ".png")
 
 
@@ -50,13 +50,15 @@ static func image(parent: Node,key: String,rect: Rect2,behind := false) -> Textu
 static func skin(b: Button, kind := "button"):
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	var plain := kind == "button"
+	# 贴图底部有铆钉底座，字要对准上方的彩色按钮面。小转轮另有独立数字层。
+	var base := roundf(b.size.y * 0.18) if plain and b.size.y >= 40 else 0.0
 	for key in ["normal","hover","pressed","disabled"]:
 		var style := StyleBoxTexture.new()
 		style.texture = tex(kind+"_"+("normal" if not plain and key=="disabled" else key))
 		style.content_margin_left = 0
 		style.content_margin_right = 0
 		style.content_margin_top = 0
-		style.content_margin_bottom = 0
+		style.content_margin_bottom = base
 		b.add_theme_stylebox_override(key,style)
 		b.add_theme_color_override("font_"+key+"_color",Color("3b2315" if key == "hover" else "fff3da") if plain else Color.TRANSPARENT)
 	b.add_theme_color_override("font_color",Color("fff3da") if plain else Color.TRANSPARENT)

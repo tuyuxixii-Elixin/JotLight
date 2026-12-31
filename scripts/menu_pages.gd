@@ -33,28 +33,27 @@ func _ready() -> void:
 	records = host.records
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	UI.image(self,"title",Rect2(31,39,218,48))
+	UI.image(self,"title",Rect2(27,20,226,76))
 	status = words(self,"",Rect2(28,91,224,28),17,GOLD,true)
 	for i in NAV.size():
 		var item := action(self, NAV[i], Rect2(29,140 + i * 49,221,44), select.bind(i), 20)
 		item.name = ["Controls", "Chapters", "Saves", "Options", "NewGame", "Title"][i]
-		item.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		item.alignment = HORIZONTAL_ALIGNMENT_CENTER
 		nav.append(item)
 	resume = action(self,"继续游戏",Rect2(31,460,218,58),host.dismiss,22)
 	resume.name = "Resume"
 	UI.skin(resume)
-	for key in ["normal","hover","pressed"]:
-		resume.get_theme_stylebox(key).content_margin_bottom = 5
 	resume.add_theme_stylebox_override("focus", box(Color.TRANSPARENT, GOLD, 1, 22))
 	words(self,"ESC   合上手册",Rect2(31,514,218,24),14,Color("d7c8a8"),true)
-	heading = words(self, "", Rect2(338,26,405,54),33,COVER)
+	# 页眉、内容和页脚共用纸面中线，牧场名和编号分列左右。
+	heading = words(self, "", Rect2(448,26,324,54),33,COVER,true)
 	heading.add_theme_font_override("font",UI.DOT_MATRIX_FONT)
 	words(self, "059",Rect2(849,13,42,43),18,CREAM,true)
-	words(self, "丰 饶 牧 场",Rect2(716,37,113,30),16,SUB,true)
+	words(self, "丰 饶 牧 场",Rect2(336,37,110,30),16,SUB,true)
 	rule(self,336,83,548)
 	rule(self,336,87,548)
 	rule(self,336,486,548)
-	footer = words(self,"",Rect2(337,491,548,38),16,SUB)
+	footer = words(self,"",Rect2(336,491,548,38),16,SUB,true)
 	page.position = Vector2(336,100)
 	page.size = Vector2(548,380)
 	page.name = "Page"
@@ -133,7 +132,7 @@ func select(index: int) -> void:
 	selected = index
 	for i in nav.size():
 		var item := nav[i]
-		item.text = ("  ◆   " if i == index else "  ◇   ") + NAV[i]
+		item.text = "◆   %s   ◆" % NAV[i] if i == index else NAV[i]
 		item.add_theme_stylebox_override("normal",box(GOLD if i == index else Color.TRANSPARENT))
 		item.add_theme_stylebox_override("hover",box(Color("efc886") if i == index else Color("33594b")))
 		item.add_theme_stylebox_override("focus",box(Color.TRANSPARENT,GOLD,1))
@@ -205,14 +204,14 @@ func show_rules() -> void:
 	Paper.place(zoom, Rect2(0,0,229,317),rule_index)
 	zoom.tooltip_text = "放大原件"
 	for i in 4:
-		var title: String = ["序章    丰饶牧场定级细则","第一轮    禁止浪费","第二轮    禁止触碰绿色区域","第三轮    禁止不稳定产出"][i]
+		var title: String = ["序章","第一轮","第二轮","第三轮"][i] + "    " + Paper.CAPTIONS[i]
 		if i > unlocked:
 			title = ["","第一轮","第二轮","第三轮"][i] + "    尚未公示"
 		var pick := action(page,title,Rect2(248,60+i*51,299,43),turn_rule.bind(i),17)
 		pick.name = "Rule%d" % i
 		button_colors(pick, i == rule_index)
 		pick.disabled = i > unlocked
-	var effect := words(page,Paper.EFFECTS[rule_index],Rect2(252,268,292,99),17,BRICK)
+	var effect := words(page,Paper.EFFECTS[rule_index],Rect2(248,268,299,99),17,BRICK,true)
 	effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	effect.add_theme_constant_override("line_spacing",3)
 
@@ -241,7 +240,7 @@ func show_chapters() -> void:
 			thumb.modulate = Color("7b7468")
 		var number := words(b, "%02d" % (i+1),Rect2(4,4,41,26),16,CREAM,true)
 		number.add_theme_stylebox_override("normal",box(COVER,Color.TRANSPARENT,0,0))
-		var lab := words(b,records.CHAPTERS[i],Rect2(15,75,190,38),18,INK)
+		var lab := words(b,records.CHAPTERS[i],Rect2(4,75,188,38),18,INK,true)
 		var tag := "待解锁" if blocked else ("试跑" if i in [3,4] and not record.has("time") else "进入")
 		var more := words(b,tag,Rect2(192,75,72,38),15,BRICK,true)
 		b.mouse_entered.connect(func():
@@ -379,8 +378,8 @@ func show_options() -> void:
 	var flash := action(page,"已开启" if host.owner_state.reduce_flashes else "已关闭",Rect2(324,232,222,46),toggle_effects,18)
 	flash.name = "ReduceFlashes"
 	button_colors(flash,host.owner_state.reduce_flashes)
-	words(page,"减轻高压警示和结局闪光，保留操作提示。",Rect2(1,292,546,38),17,SUB)
-	words(page,"Esc   暂停或继续",Rect2(1,334,538,32),16,SUB)
+	words(page,"减轻高压警示和结局闪光，保留操作提示。",Rect2(0,292,548,38),17,SUB,true)
+	words(page,"Esc   暂停或继续",Rect2(0,334,548,32),16,SUB,true)
 
 
 func toggle_effects() -> void:

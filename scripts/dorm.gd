@@ -16,12 +16,11 @@ const PICTURES := {
 }
 const PAPER_PAGES := ["letter", "back", "rules", "record", "record_back"]
 const PAPER_ART := Rect2(436,72,408,489)
-const RULES_ART := Rect2(465,71,350,486)
+const RULES_ART := Rect2(433,47,414,576)
 const ITEM_ART := Rect2(440,124,400,351)
 const LETTER_INK := Rect2(492,234,173,42)
 const CRATE_ART := Rect2(432,82,416,365)
 const CRATE_INK := Rect2(574,307,148,49)
-const RULE_INK := Rect2(536,241,249,42)
 const Lantern = preload("res://scripts/dorm_lantern.gd")
 const Hotspot = preload("res://scripts/dorm_hotspot.gd")
 const LINMO = preload("res://assets/cast/linmo.png")
@@ -906,7 +905,7 @@ func sheet(key: String, heading: String, line := "", footer := "", choice := "")
 	strip.hide()
 	var ink := LETTER_INK
 	if key == "crate": ink = CRATE_INK
-	elif key == "rules": ink = RULE_INK
+	elif key == "rules": ink = RulePaper.ink_bounds(RULES_ART)
 	strip.position = ink.position
 	strip.size = ink.size
 	refresh()
