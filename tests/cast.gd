@@ -4,15 +4,23 @@ func _initialize():
 	run.call_deferred()
 
 func run():
+	var records = root.get_node("RunState").records
+	records.directory = "res://.godot/cast_checks_%s_%s/" % [Time.get_unix_time_from_system(), Time.get_ticks_usec()]
+	assert(DirAccess.make_dir_recursive_absolute(records.directory) == OK)
 	change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene"))
 	await scene_changed
 	await process_frame
 	var title = current_scene
-	assert(title.stage == "title" and title.page.get_node("Linmo").texture != null)
+	var backdrop: TextureRect = title.page.get_node("MainMenu/Backdrop")
+	assert(title.stage == "title" and backdrop.is_visible_in_tree() and backdrop.texture != null)
+	var start: Button = title.page.get_node("MainMenu/Start")
+	assert(start.is_visible_in_tree() and not start.disabled)
+	var point := start.get_global_transform_with_canvas() * (start.size * 0.5)
 	for down in [true,false]:
 		var event := InputEventMouseButton.new()
 		event.button_index = MOUSE_BUTTON_LEFT
-		event.position = title.page.global_position + Vector2(213,462)
+		event.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
+		event.position = point
 		event.global_position = event.position
 		event.pressed = down
 		root.push_input(event,true)
@@ -24,15 +32,16 @@ func run():
 	assert(d.reel.shot == "sun")
 	d.advance()
 	assert(d.reel.shot == "paper")
-	assert(not d.portrait.visible and d.goat_portrait != null)
+	assert(not d.portrait.visible and d.Actors.portrait("judge") != null)
 	d.advance()
-	assert(d.reel.shot == "friend" and d.reel.aze == d.aze_portrait and d.reel.aze != null)
-	assert(d.portrait.visible and d.portrait.texture == d.aze_portrait)
-	assert(d.portrait.get_rect() == d.reel.SHADOW)
+	assert(d.reel.shot == "friend" and d.portrait.visible)
+	assert(d.portrait.texture == d.Actors.portrait("aze_hurt") and d.portrait.modulate.r < 0.1)
+	assert(d.portrait.size.y == d.Actors.HEIGHT and d.portrait.get_rect().get_center().x == d.Actors.CENTER_X)
 	d.advance()
 	d.advance()
 	assert(d.reel.shot == "anger" and d.portrait.visible and d.portrait.texture == d.Actors.portrait("lin_anger"))
 	d.explore()
+	d.speak("……他连这个都记着。")
 	assert(not d.portrait.visible)
 	change_scene_to_file("res://scenes/workroom.tscn")
 	await scene_changed

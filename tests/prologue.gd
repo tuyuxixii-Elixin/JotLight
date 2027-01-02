@@ -30,6 +30,26 @@ func press(b):
 	assert(b.is_visible_in_tree())
 	await click(b.get_global_rect().get_center())
 
+func check_room_controls():
+	assert(room.dialogue.visible and not room.dialogue.silent)
+	assert(room.next.is_visible_in_tree() and room.next.text == "下一句" and room.next.icon != null)
+	assert(room.pause_btn.is_visible_in_tree() and room.pause_btn.icon != null)
+	assert(room.skip.is_visible_in_tree() and room.skip.disabled)
+
+func check_no_controls():
+	assert(not room.dialogue.sheet.is_visible_in_tree())
+	for b in [room.next,room.pause_btn,room.skip]:
+		assert(not b.is_visible_in_tree())
+
+func right_click():
+	var right := InputEventMouseButton.new()
+	right.button_index = MOUSE_BUTTON_RIGHT
+	right.position = room.skip.get_global_rect().get_center()
+	for down in [true,false]:
+		right.pressed = down
+		root.push_input(right,true)
+		await process_frame
+
 func type_key(code: int):
 	for down in [true,false]:
 		var event := InputEventKey.new()
@@ -78,21 +98,64 @@ func check():
 				assert(room.reel.shot == room.INTRO[i][1])
 				assert(room.reel.visible)
 				if room.reel.shot in ["anger","silence","friend"]: assert(room.portrait.visible)
-				await press(room.next)
+				if room.words.text.is_empty():
+					check_no_controls()
+					if i == room.INTRO.size()-1: await right_click()
+					else: await type_key(KEY_SPACE)
+				else:
+					if room.reel.shot == "promise":
+						assert(room.skip.disabled)
+						await right_click()
+						assert(room.index == i)
+					await press(room.next)
 		assert(room.phase == "room" and not state.has_bell and state.cortisol == 0)
+		check_room_controls()
+		await press(room.pause_btn)
+		assert(room.paused_story and room.state.soundtrack.dialogue_paused)
+		if room.voice.duration_for("linmo_04") > 0.0: assert(room.voice.stream_paused)
+		var saved_idle: float = room.idle
+		room._process(30.0)
+		assert(room.idle == saved_idle)
+		await type_key(KEY_P)
+		assert(not room.paused_story)
+		await press(room.next)
+		check_no_controls()
+		assert(not room.voice.playing and room.phase == "room" and not room.overlay.visible)
+		room._process(25.0)
+		check_room_controls()
+		assert("草铺" in room.words.text)
 		await click(room.global_position+Vector2(1090,242))
 		assert(not room.overlay.visible)
 		assert("细则" in room.words.text)
 		assert(not room.get_node("GrassButton").visible)
 		assert(not state.ate_fodder)
-		await press(room.get_node("DeskButton"))
+		for at in [Vector2(735,370),Vector2(790,355),Vector2(852,311)]:
+			assert(room.art.matches(at,&"DeskButton"))
+		assert(not room.art.matches(Vector2(769,339),&"DeskButton"))
+		await click(room.global_position + Vector2(852,311))
 		assert(not room.strip.is_visible_in_tree() and room.crossed_out.visible)
+		check_room_controls()
+		await press(room.skip)
+		await right_click()
+		assert(room.page == "letter" and room.dialogue.visible and room.overlay.visible)
+		await type_key(KEY_P)
+		assert(room.paused_story)
+		await type_key(KEY_SPACE)
+		check_no_controls()
+		assert(room.page == "letter" and room.overlay.visible and not room.paused_story)
 		var paper_center: Vector2 = room.exhibit.get_global_rect().get_center()
 		await mouse(paper_center,"down")
 		await mouse(paper_center-Vector2(80,0),"move")
 		await mouse(paper_center-Vector2(80,0),"up")
 		assert(room.page == "back" and room.exhibit.texture == room.Props.get_art("letter_back"))
+		check_room_controls()
+		await press(room.next)
+		assert(room.page == "back" and room.overlay.visible)
+		check_no_controls()
 		await press(room.action)
+		await click(room.words.get_global_rect().get_center())
+		check_no_controls()
+		assert(room.page == "letter" and room.overlay.visible)
 		await back()
 		for spot in room.spots:
 			assert(spot.text == "")
@@ -121,6 +184,9 @@ func check():
 		await mouse(room.exhibit.get_global_rect().get_center(),"down")
 		await mouse(room.global_position+Vector2(938,147),"move")
 		await mouse(room.global_position+Vector2(938,147),"up")
+		assert(not room.has_lamp and room.page == "locker" and room.hint.text == room.LAMP_USE)
+		assert(room.exhibit.position == room.ITEM_ART.position)
+		await press(room.action)
 		assert(room.has_lamp and not room.lamp_on)
 		await press(room.action)
 		assert(room.page == "lock_note" and room.clue_art.visible and "059" not in room.body.text)
@@ -138,6 +204,10 @@ func check():
 			await back()
 		await press(room.get_node("BoxButton"))
 		assert(room.dial.visible and room.dial.combination() == "000")
+		var plate: Rect2 = room.dial.get_global_rect()
+		for part in room.dial.get_children():
+			assert(plate.encloses(part.get_global_rect()))
+		assert(room.dial.wheels[1].get_global_rect().get_center() == plate.get_center())
 		await press(room.action)
 		assert(not state.has_bell and not room.has_room_key)
 		if not feed:
@@ -191,6 +261,9 @@ func check():
 		await press(room.get_node("BedButton"))
 		assert(state.cortisol == 15 and not room.overlay.visible)
 		await press(state.menu.bag.opener)
+		assert(state.menu.bag.unfolded and not paused)
+		await create_timer(0.20).timeout
+		await press(state.menu.bag.opener)
 		await create_timer(0.25).timeout
 		await press(state.menu.bag.slots.wool)
 		await press(state.menu.bag.action)
@@ -211,6 +284,7 @@ func check():
 			assert(room.page == "leave" and room.clue_art.visible)
 			await press(room.action)
 		assert(room.phase == "exit")
+		check_no_controls()
 		for i in room.EXIT.size()-1:
 			if i == 0:
 				await type_key(KEY_SPACE)
@@ -219,10 +293,16 @@ func check():
 			else:
 				await press(room.next)
 			assert(room.index == i + 1)
+			assert(room.skip.is_visible_in_tree() and room.skip.disabled == (room.index == room.EXIT.size()-1))
+		await right_click()
 		assert(room.reel.shot == "waste")
 		await press(room.next)
 		assert(room.phase == "door_wait" and room.workroom_handle.visible)
-		assert(not room.pause_btn.visible and not room.next.visible)
+		assert(not room.pause_btn.visible and not room.next.visible and not room.door_prompt.visible)
+		await type_key(KEY_SPACE)
+		await click(room.global_position+Vector2(564,484))
+		await click(room.global_position+Vector2(685,382))
+		assert(room.phase == "door_wait" and not room.leaving)
 		await click(room.workroom_handle.global_position + room.workroom_handle.size * 0.5)
 		assert(room.leaving and room.sound.tracks.gate_open.playing)
 		await scene_changed
@@ -267,8 +347,7 @@ func check():
 			await create_timer(2.2+ending.recall_hold()).timeout
 			assert(state.has_bell and ending.stage == "gate")
 			await mouse(ending.page.global_position + ending.BELL, "down")
-			await mouse(ending.page.global_position + ending.SENSOR, "move")
-			await mouse(ending.page.global_position + ending.SENSOR, "up")
+			await mouse(ending.page.global_position + ending.BELL, "up")
 			assert(ending.stage == "pass" and ending.art.unlocked)
 			# 快速模拟结束时铃声还在独立的音频线程中。
 			ending.cue.stop()

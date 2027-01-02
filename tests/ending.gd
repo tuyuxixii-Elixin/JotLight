@@ -28,7 +28,7 @@ func click(pos: Vector2):
 
 func press(b):
 	assert(b.is_visible_in_tree())
-	await click(b.get_global_rect().get_center()-offset)
+	await click(b.get_global_transform_with_canvas() * (b.size * 0.5) - offset)
 
 func check_threshold(points: int):
 	state.begin_exam(true,true,true)
@@ -152,7 +152,7 @@ func check_score_limits():
 
 func check():
 	state = root.get_node("RunState")
-	state.records.directory += "ending_checks_%s/" % Time.get_ticks_usec()
+	state.records.directory = "res://.godot/ending_checks_%s_%s/" % [Time.get_unix_time_from_system(), Time.get_ticks_usec()]
 	assert(DirAccess.make_dir_recursive_absolute(state.records.directory) == OK)
 	await check_score_limits()
 	for level in [1, 2, 3]:
@@ -213,11 +213,13 @@ func check():
 	await mouse(end.BELL,"down")
 	await mouse(end.SENSOR,"move")
 	await mouse(end.SENSOR,"up")
+	assert(end.stage == "gate" and not end.art.unlocked)
+	await click(end.BELL)
 	assert(end.stage == "pass" and end.art.unlocked)
-	await create_timer(4.2).timeout
+	await create_timer(1.35).timeout
 	assert(end.stage == "echo")
-	await create_timer(5.65).timeout
-	assert(end.stage == "gallery" and end.next_button.disabled)
+	await create_timer(1.25).timeout
+	assert(end.stage == "gallery" and end.door_button.disabled)
 	assert(end.no031_button.visible and end.guarantee_button.visible)
 	end.retry_exam()
 	if not current_scene or is_instance_valid(gm): await scene_changed
@@ -239,7 +241,10 @@ func check():
 	gm.ending.finish_review_archive()
 	await press(gm.ending.title_button)
 	assert(gm.ending.stage == "title")
-	await click(Vector2(220,456))
+	await press(gm.ending.page.get_node("MainMenu/Start"))
+	if state.menu.sheet.visible:
+		assert(state.menu.book.confirming)
+		await press(state.menu.book.page.get_node("Confirm"))
 	if not current_scene or current_scene.name != "Prologue": await scene_changed
 	assert(current_scene.name == "Prologue" and not state.has_bell)
 	change_scene_to_file("res://scenes/ending.tscn")
@@ -253,7 +258,7 @@ func check():
 	assert(current_scene.stage == "pass")
 	current_scene.show_gate()
 	await click(current_scene.SENSOR)
-	assert(current_scene.stage == "pass")
+	assert(current_scene.stage == "gate")
 	current_scene.cue.stop()
 	current_scene.cue.stream = null
 	state.soundtrack.stop()
@@ -263,5 +268,5 @@ func check():
 	while Time.get_ticks_msec() < until:
 		OS.delay_msec(10)
 		await process_frame
-	print("ENDING PASS: 58/59/60/85/86, pressure priority at 90 and 100 in all levels, UV, drag, tap, timeout, echo, retry, archive, title, F6")
+	print("ENDING PASS: 58/59/60/85/86, pressure priority at 90 and 100 in all levels, UV, bell-only access, timeout, entrance, retry, archive, title, F6")
 	quit()

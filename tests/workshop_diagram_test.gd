@@ -17,10 +17,14 @@ func check() -> void:
 	await scene_changed
 	var manual = current_scene.get_node("StartScreen")
 	var game = current_scene.get_node("GameManager")
+	assert(manual.cover.warning and manual.cover.banner.resource_path == Diagram.Print.BANNER)
+	assert("90" in manual.cover.heading and "100" in manual.cover.footer)
+	assert(manual.cover.get_node("Location/Place").text == "流水线工作间")
 	for i in 4:
 		manual.page_tabs.get_buttons()[i].pressed.emit()
 		var sheet = manual.pages[i]
 		assert(manual.active_page == i and sheet.visible and sheet.lesson == i)
+		assert(manual.machine_page.mode_tabs[0].is_visible_in_tree() == (i == manual.Page.MACHINES))
 		assert(sheet.size.x > 1000 and sheet.size.y >= 440)
 		assert(manual.pages.filter(func(p): return p.visible).size() == 1)
 		assert(manual.page_tabs.get_pressed_button() == manual.page_tabs.get_buttons()[i])
@@ -39,12 +43,18 @@ func check() -> void:
 	assert(not machines.rhythm)
 	manual.show_tutorial()
 	var tutorial = manual.get_node("WorkshopTutorial")
+	assert(tutorial.cover.lesson_banner.resource_path == Diagram.Print.GREEN_BANNER)
+	assert(tutorial.cover.banner == manual.cover.banner)
 	for i in 4:
 		tutorial.show_page(i)
 		await create_timer(0.1).timeout
 		assert(tutorial.demo.lesson == tutorial.FIRST[i])
 		assert(not tutorial.demo.rhythm and tutorial.demo.elapsed > 0)
 		assert(tutorial.get_node("LessonDemo") == tutorial.demo)
+	tutorial.show_page(1)
+	tutorial.demo.mode_tabs[0].pressed.emit()
+	assert(tutorial.rhythm and manual.rhythm and machines.rhythm)
+	assert(machines.mode_tabs[0].button_pressed and not machines.mode_tabs[1].button_pressed)
 	tutorial.close()
 	await process_frame
 	assert(manual.machine_page.visible and manual.active_page == manual.Page.MACHINES)

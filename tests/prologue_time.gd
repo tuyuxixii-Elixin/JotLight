@@ -66,20 +66,31 @@ func check():
 		if room.reel.shot == "entry" and not seen.has("entry") and room.voice.duration_for("workroom_call") > 0.0:
 			assert(room.voice.active_id == "workroom_call" and room.voice.playing)
 		seen[room.reel.shot] = true
-		if room.reel.shot == "gate": assert(room.gate_caption.visible)
+		if room.reel.shot == "threshold":
+			assert(room.art.get_transform() == Transform2D.IDENTITY)
 		duration += root.get_process_delta_time()
 		await process_frame
 	assert(absf(duration - exit_target) < 1.5)
-	assert(seen.size() == 8)
+	assert(seen.keys() == ["threshold","entry","hand","answer","note","waste"])
 	await create_timer(1.2).timeout
-	assert(current_scene == room and room.phase == "door_wait" and room.door_prompt.visible)
+	assert(current_scene == room and room.phase == "door_wait" and not room.door_prompt.visible)
 	var space := InputEventKey.new()
 	space.keycode = KEY_SPACE
 	space.pressed = true
 	root.push_input(space)
+	await process_frame
+	assert(not room.leaving and room.workroom_handle.visible)
+	for down in [true,false]:
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.position = room.workroom_handle.get_global_rect().get_center()
+		click.global_position = click.position
+		click.pressed = down
+		root.push_input(click,true)
+		await process_frame
 	assert(room.leaving and not room.door_prompt.visible)
 	await scene_changed
 	assert(current_scene.name == "Workroom")
 	print("simulated intro and exit seconds ", intro_time, " / ", duration)
-	print("TIMELINE PASS intro, pause, return, warning, gate and workroom")
+	print("TIMELINE PASS intro, pause, return, warning, key and handle")
 	quit()

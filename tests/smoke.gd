@@ -166,7 +166,10 @@ func run_checks() -> void:
 		await process_frame
 		await process_frame
 		Flow.check_result(game)
-		assert(game.level_transition.passed and game.level_transition.dialogue.has_node("Portrait"))
+		assert(game.level_transition.passed)
+		if phase == 3:
+			game.level_transition.dialogue.box.skip_button.pressed.emit()
+			assert(not game.game_finished and game.ending == null and not game.level_transition.accepted)
 		Flow.confirm_result(game)
 		if phase == 3:
 			break

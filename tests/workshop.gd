@@ -68,7 +68,9 @@ func start(with_practice := false) -> void:
 		if screen.has_node("WorkshopTutorial"):
 			await go(screen.get_node("WorkshopTutorial/ReturnManual").get_global_rect().get_center())
 		assert(screen.rhythm and paused)
-		await go(screen.mode.get_global_rect().get_center())
+		assert(not screen.machine_page.mode_tabs[1].is_visible_in_tree())
+		await go(screen.get_node("MachineTab").get_global_rect().get_center())
+		await go(screen.machine_page.mode_tabs[1].get_global_rect().get_center())
 		assert(not screen.rhythm)
 		await go(screen.get_node("WatchTutorial").get_global_rect().get_center())
 		var tutorial = screen.get_node("WorkshopTutorial")
@@ -234,6 +236,8 @@ func play_guided_warmup() -> void:
 	game.time_left = 0.01
 	await frames(5)
 	assert(paused and game.level_transition.completed_orders == 0 and game.ending == null)
+	await go(game.level_transition.dialogue.box.skip_button.get_global_rect().get_center())
+	assert(game.level_transition.is_result and not game.level_transition.accepted)
 	for line in game.level_transition.lines:
 		await go(game.level_transition.next_button.get_global_rect().get_center())
 	assert(not game.game_finished and game.current_phase == 3 and paused)

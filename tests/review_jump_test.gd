@@ -99,7 +99,7 @@ func check() -> void:
 				elif s == 3 and step == 5:
 					assert(target.phase == "door_wait")
 				else:
-					assert(target.phase == "exit" and target.index == step+(3 if s==3 else 0))
+					assert(target.phase == "exit" and target.index == step+(1 if s==3 else 0))
 			elif s < 9:
 				assert(records.location() == "exam" and target.current_phase == Jump.phase_for(s))
 				if s==4 and step==1:

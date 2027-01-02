@@ -43,6 +43,16 @@ func check() -> void:
 	current_scene.leave_room()
 	var shot = state.get_node("WorkroomEntrance")
 	assert(current_scene.leaving and not current_scene.workroom_handle.visible)
+	var world = shot.world
+	assert(world.lever.get_parent() == world.hinge)
+	assert(world.counter_shadows.size() == 2)
+	# 低机位机台必须各自有侧板，640 处一直能看见地砖。
+	var fronts := 0
+	for side in world.island_front.get_children():
+		if is_zero_approx(side.rotation.y):
+			fronts += 1
+			assert(absf(side.position.x-640.0) > side.texture.get_width()*side.scale.x*0.5+9.0)
+	assert(fronts == 2)
 	if not movie and output == "":
 		await create_timer(0.87).timeout
 		state.menu.open()

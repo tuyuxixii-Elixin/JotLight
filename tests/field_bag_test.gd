@@ -40,6 +40,25 @@ func photo(label: String) -> void:
 	assert(root.get_texture().get_image().save_png(output) == OK)
 
 
+func check_rail(b: Button) -> void:
+	var bounds := b.get_global_rect()
+	var frame := b.get_node("Frame") as NinePatchRect
+	var icon := b.get_node("Icon") as TextureRect
+	assert(root.get_visible_rect().encloses(bounds))
+	assert(is_equal_approx(bounds.end.x,root.get_visible_rect().end.x-bag.RAIL_INSET))
+	assert(not b.clip_contents and bounds.is_equal_approx(frame.get_global_rect()))
+	assert(bounds.grow(-8).encloses(icon.get_global_rect()))
+	assert(is_equal_approx(icon.get_global_rect().get_center().x,bounds.position.x+bag.FOLDED/2.0))
+	if b == bag.opener:
+		assert(is_equal_approx(icon.get_global_rect().get_center().y,bounds.get_center().y))
+		assert(not bag.edge_label.visible or bounds.encloses(bag.edge_label.get_global_rect()))
+		assert(b.size.x != bag.FOLDED or not bag.edge_label.visible)
+		assert(b.size.x != bag.UNFOLDED or bag.edge_label.visible)
+	else:
+		assert(bounds.encloses(b.get_node("Switch").get_global_rect()))
+		assert(not bounds.intersects(bag.opener.get_global_rect()))
+
+
 func travel(chapter: int, step: int, rhythm := true) -> void:
 	var record := Jump.record(chapter,step,Jump.defaults(chapter,step),rhythm)
 	record.review_jump = true
@@ -47,6 +66,7 @@ func travel(chapter: int, step: int, rhythm := true) -> void:
 	await process_frame
 	await process_frame
 	assert(bag.opener.visible and not bag.visible)
+	check_rail(bag.opener)
 
 
 func check() -> void:
@@ -63,6 +83,20 @@ func check() -> void:
 	assert(not bag.visible and not bag.opener.visible)
 	await travel(1,0)
 	await photo("00_dorm")
+	click(bag.opener)
+	assert(bag.unfolded and not paused)
+	bag.sync(.06)
+	check_rail(bag.opener)
+	key(KEY_ESCAPE)
+	assert(not bag.unfolded and not paused and not menu.sheet.visible)
+	click(bag.opener)
+	var away := InputEventMouseMotion.new()
+	away.position = Vector2(730,380)
+	away.global_position = away.position
+	root.push_input(away,true)
+	await create_timer(2.1).timeout
+	assert(not bag.unfolded and bag.opener.size.x == bag.FOLDED and not paused)
+	check_rail(bag.opener)
 	key(KEY_B)
 	await create_timer(.22).timeout
 	assert(bag.visible and paused and bag.selection.is_empty() and bag.slots.uvlamp.disabled)
@@ -73,12 +107,22 @@ func check() -> void:
 	var room = records.target()
 	assert(room.lamp.visible and not room.lamp_on and room.overlay.visible)
 	assert(room.lamp.position.x >= 1190 and room.lamp.position.y > bag.opener.get_rect().end.y)
+	check_rail(room.lamp)
+	await photo("02_folded")
+	click(bag.opener)
+	assert(bag.unfolded and not bag.visible and not paused)
+	await create_timer(.21).timeout
+	assert(bag.opener.size.x == bag.UNFOLDED)
+	check_rail(bag.opener)
+	check_rail(room.lamp)
+	await photo("02_edge")
 	click(bag.opener)
 	await create_timer(.22).timeout
 	assert(bag.selection=="uvlamp" and not bag.skills and bag.action != null)
 	await photo("02_lamp")
 	click(bag.action)
 	assert(not bag.visible and room.overlay.visible and room.lamp_on and room.strip.visible)
+	check_rail(room.lamp)
 	await photo("03_ink")
 	key(KEY_L)
 	assert(not room.lamp_on and not room.strip.visible)
@@ -104,8 +148,13 @@ func check() -> void:
 	for chapter in [4,6,8]:
 		await travel(chapter,1)
 		var game = records.target()
-		var before: float = game.level_time_left()
 		assert(not paused and game.phase_running)
+		click(bag.opener)
+		assert(bag.unfolded and not paused)
+		await create_timer(.20).timeout
+		check_rail(bag.opener)
+		if chapter == 6: await photo("06_edge")
+		var before: float = game.level_time_left()
 		click(bag.opener)
 		await create_timer(.22).timeout
 		assert(paused and before==game.level_time_left())
@@ -128,8 +177,17 @@ func check() -> void:
 	assert(not bag.rhythm and paused)
 	key(KEY_B)
 	assert(paused==previous)
+	await travel(5,0)
+	click(bag.opener)
+	await create_timer(.22).timeout
+	check_rail(bag.opener)
+	assert(bag.opener.get_rect().end.y < 550)
+	await photo("07_result")
 	await travel(9,1)
 	assert(bag.can_light())
+	var lamp_rail: Control = records.target().lamp_rail
+	assert(root.get_visible_rect().encloses(lamp_rail.get_global_rect()))
+	assert(not bag.opener.get_global_rect().intersects(lamp_rail.get_global_rect()))
 	key(KEY_B)
 	await create_timer(.22).timeout
 	click(bag.action)
@@ -140,12 +198,22 @@ func check() -> void:
 	key(KEY_B)
 	await create_timer(.22).timeout
 	click(bag.slots.bell)
-	click(bag.action)
+	assert(bag.action == null and records.target().stage == "gate")
+	key(KEY_B)
+	await process_frame
+	click(records.target().bell_button)
 	assert(not bag.visible and records.target().stage=="pass")
+	await travel(11,0)
+	await photo("08_gallery")
+	await travel(11,1)
+	await travel(12,0)
+	await travel(12,2)
+	await photo("09_review")
+	await travel(12,3)
 	state.soundtrack.stop()
 	unload_current_scene()
 	for i in 20:
 		OS.delay_msec(10)
 		await process_frame
-	print("BAG PASS: empty, UV, previews, timers, three rounds, classic mode, S9, bell and shortcuts")
+	print("BAG PASS: folded/expanded rails, UV, previews, timers, three rounds, classic mode, bell, gallery, review and shortcuts")
 	quit()

@@ -11,6 +11,16 @@ func _initialize() -> void:
 	run_checks.call_deferred()
 
 
+func right_click() -> void:
+	var mouse := InputEventMouseButton.new()
+	mouse.button_index = MOUSE_BUTTON_RIGHT
+	mouse.position = Vector2(640, 361)
+	mouse.pressed = true
+	root.push_input(mouse, true)
+	mouse.pressed = false
+	root.push_input(mouse, true)
+
+
 func reload_checkpoint(stage: String) -> void:
 	state.menu.open()
 	assert(paused and state.menu.sheet.visible)
@@ -30,6 +40,8 @@ func reload_checkpoint(stage: String) -> void:
 	assert(after.score == before.score and after.cortisol == before.cortisol)
 	assert(is_equal_approx(after.time_left, before.time_left))
 	assert(after.orders.pending.size() == before.orders.pending.size())
+	if stage == "result":
+		assert(after.result_index == before.result_index and after.result_paused == before.result_paused)
 	assert(paused == (stage not in ["running", "practice"]))
 
 
@@ -91,8 +103,21 @@ func run_checks() -> void:
 	game.level_delivered = game.goal()
 	game.time_left = 270.0
 	game.end_level()
+	var pause := InputEventKey.new()
+	pause.keycode = KEY_P
+	pause.pressed = true
+	root.push_input(pause, true)
+	assert(game.level_transition.result_paused and game.level_transition.result_voice.stream_paused)
+	state.menu.open()
+	right_click()
+	assert(game.level_transition.result_index == 0)
+	state.menu.dismiss()
+	assert(game.level_transition.result_voice.stream_paused)
 	await reload_checkpoint("result")
 	assert(game.level_transition.is_result and game.level_transition.score == 48)
+	assert(game.level_transition.result_paused and game.level_transition.result_voice.stream_paused)
+	game.level_transition.dialogue.box.pause_button.pressed.emit()
+	assert(not game.level_transition.result_paused and not game.level_transition.result_voice.stream_paused)
 	game.level_transition.next_button.pressed.emit()
 	await reload_checkpoint("result")
 	assert(game.level_transition.result_index == 1)
@@ -155,6 +180,13 @@ func run_checks() -> void:
 	game.level_transition.next_button.pressed.emit()
 	await reload_checkpoint("result")
 	assert(game.level_transition.result_index == 1)
+	game.level_transition.next_button.pressed.emit()
+	assert(is_instance_valid(game.level_transition.note) and not game.level_transition.confirmation_card.visible)
+	right_click()
+	assert(game.level_transition.result_index == game.level_transition.lines.size() - 1)
+	assert(not is_instance_valid(game.level_transition.note) and game.level_transition.confirmation_card.visible)
+	right_click()
+	assert(game.current_phase == 2 and not game.level_transition.accepted)
 	while is_instance_valid(game.level_transition) and game.level_transition.is_result:
 		game.level_transition.next_button.pressed.emit()
 	assert(records.chapter(4).data.phase == 3)

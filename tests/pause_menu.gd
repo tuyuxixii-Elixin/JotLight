@@ -47,15 +47,17 @@ func check() -> void:
 	records = state.records
 	capture = "--capture" in OS.get_cmdline_user_args()
 	records.directory = "res://.godot/menu_checks_%s_%s/" % [Time.get_unix_time_from_system(),Time.get_ticks_usec()]
-	DirAccess.make_dir_recursive_absolute(records.directory)
+	assert(DirAccess.make_dir_recursive_absolute(records.directory) == OK)
 	change_scene_to_file("res://scenes/title.tscn")
 	await scene_changed
 	await process_frame
 	await process_frame
 	await photo("title")
-	click(menu.gear)
+	assert(not menu.gear.visible)
+	escape()
 	assert(paused and menu.sheet.visible)
 	await create_timer(0.25).timeout
+	assert(menu.gear.visible)
 	await photo("controls")
 	click(book.nav[1])
 	assert(book.selected == 1 and book.page.get_node("Chapter5").disabled)
