@@ -12,7 +12,7 @@
 
 [ext_resource type="Script" path="res://scripts/workshop_floor.gd" id="9_floor"]
 [ext_resource type="Texture2D" path="res://assets/feishu/spr_workshop_ports.jpg" id="10_island"]
-[ext_resource type="Shader" path="res://assets/props/prop_white_background.gdshader" id="11_island_alpha"]
+[ext_resource type="Shader" path="res://scripts/workshop_ports.gdshader" id="11_island_alpha"]
 [ext_resource type="Script" path="res://scripts/first_order_guide.gd" id="12_first_order_guide"]
 [ext_resource type="Script" path="res://scripts/exam_guide.gd" id="15_exam_guide"]
 [ext_resource type="Script" path="res://scripts/first_order_route.gd" id="13_first_order_route"]
