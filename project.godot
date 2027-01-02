@@ -30,8 +30,8 @@ window/stretch/mode="canvas_items"
 
 [gui]
 
-theme/custom_font="res://assets/fonts/shiver.tres"
 common/auto_focus_strategy=1
+theme/custom_font="res://assets/fonts/shiver.tres"
 
 [input]
 
