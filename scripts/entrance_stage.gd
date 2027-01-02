@@ -2,14 +2,15 @@ extends Node3D
 
 # 世界坐标 X、Z 与车间的 2D 坐标一致，Y 是离地高度。
 # 终点的相机高度等于焦距，地面每个单位恰好对应一个像素。
-const ENTRY := preload("res://assets/feishu/sc_entry.png")
+const Door := preload("res://scripts/entry_print.gd")
 const TILES := preload("res://assets/feishu/sc_workshop_floor.png")
 const IDLE := preload("res://assets/motion/idle.png")
 const WALK := preload("res://assets/motion/run_north.png")
 const PORTS := preload("res://assets/feishu/spr_workshop_ports.jpg")
 const WORKBENCH_SIDE := preload("res://assets/feishu/workbench_side.png")
 const BENCH_HEIGHT := 55.0
-const PANEL_WIDTH := 490.0 / 3.0
+# 对应 workshop_ports.gdshaderinc 两台机的底边，取自同一张原图。
+const COUNTERS := [Rect2(105,36,626,387),Rect2(821,54,600,369)]
 const MACHINE := preload("res://scripts/plain_machine.gd")
 const MAT := preload("res://assets/cast/mattress.png")
 const FOCAL := 720.0
@@ -30,14 +31,12 @@ var actor: Sprite3D
 var actor_shadow: Sprite3D
 var island: Sprite3D
 var island_front := Node3D.new()
-var counter_shadow: Sprite3D
+var counter_shadows: Array[Sprite3D] = []
 var stands: Array[Sprite3D] = []
 var anchors: Array[Vector3] = []
 var signs: Array[Sprite3D] = []
 var softness := GradientTexture2D.new()
-var light: Sprite3D
-var glow: Sprite3D
-var edge: Sprite3D
+var lever: Sprite3D
 
 func _ready() -> void:
 	var ramp := Gradient.new()
@@ -86,33 +85,33 @@ func on_floor(tex: Texture2D, area: Rect2, crop := Rect2(), height := 0.0) -> Sp
 	return panel
 
 
-func door_piece(parent: Node3D, crop: Rect2, relief := 0.0) -> Sprite3D:
-	var center := crop.get_center()
-	var at := Vector3(center.x-640,612-center.y,relief)
-	return card(parent,ENTRY,at,crop.size,crop)
-
-
 func build_door() -> void:
+	Door.prepare()
 	add_child(outside)
 	outside.position = Vector3(ENTRY_X,0,DOOR_Z)
 	outside.scale = Vector3.ONE*UNIT
-	# 将原画按门框切开。四块墙面不动，只有门扇围绕左轴转动。
-	for rect in [Rect2(0,0,462,720),Rect2(815,0,465,720),Rect2(462,0,353,144),Rect2(462,612,353,108)]:
-		var wall := door_piece(outside,rect)
-		wall.render_priority = 8
+	var wall := card(outside,Door.frame,Vector3(0,252,0),Vector2(1280,720))
+	wall.render_priority = 9
+	wall.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
 	outside.add_child(hinge)
-	hinge.position.x = -178
-	var leaf := door_piece(hinge,Rect2(462,144,353,468))
-	leaf.position.x += 178
-	leaf.render_priority = 7
-	edge = card(hinge,ENTRY,Vector3(353,234,-7),Vector2(15,468),Rect2(805,144,10,468))
+	var bounds := Rect2(Door.LEAF)
+	hinge.position.x = bounds.position.x-640
+	var leaf := card(hinge,Door.leaf,Vector3(bounds.size.x/2,bounds.size.y/2,0),bounds.size)
+	leaf.render_priority = 6
+	leaf.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+	# 侧边只延伸到门扇弧角下方，避免露出高过门框的一截直边。
+	var edge := card(hinge,Door.leaf,Vector3(353,208,-5),Vector2(10,416),Rect2(343,52,10,416))
 	edge.rotation.y = PI/2
-	edge.modulate = Color("7e6955")
-	edge.render_priority = 6
-	light = card(outside,softness,Vector3(172,220,-2),Vector2(60,565))
-	light.render_priority = 5
-	glow = card(outside,softness,Vector3(172,215,1),Vector2(215,555))
-	glow.render_priority = 10
+	edge.modulate = Color("826950")
+	edge.render_priority = 5
+	edge.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+	var at := Door.lever.get_center()
+	var center := Vector3(at.x-bounds.position.x,bounds.end.y-at.y,0.05)
+	var shadow := card(hinge,Door.HANDLE,center+Vector3(-2,-5,-0.02),Door.lever.size)
+	shadow.modulate = Color("0f0b08a3")
+	shadow.render_priority = 7
+	lever = card(hinge,Door.HANDLE,center,Door.lever.size)
+	lever.render_priority = 8
 
 
 func build_room() -> void:
@@ -142,16 +141,21 @@ func build_room() -> void:
 	stand("原味",Rect2(590.615,40.352,93.443,142.052),Vector2(640,174),29.668,-7)
 	stand("香蕉",Rect2(1166.145,293.1,98.849,131.799),Vector2(1213,418),42.406,1)
 	stand("鸡蛋",Rect2(590.837,567.97,93.024,141.414),Vector2(640,701),29.535,2)
-	# 岛台面和前壁分开，低机位看得到前壁，俯视时回到原图。
-	counter_shadow = shadow_at(Vector2(640,459),Vector2(573,100))
-	# 三块完整的金属侧板共用底边，保持原贴图约 3:1 的长宽比。
+	# 两台机器各自有前壁、侧壁和落地阴影，过门时就能看见中间的地砖。
 	island_front.name = "WorkbenchSide"
-	island_front.position = Vector3(640,0,459)
 	add_child(island_front)
-	for i in range(3):
-		var center := Vector3((i-1)*PANEL_WIDTH,BENCH_HEIGHT/2,0)
-		var panel := card(island_front,WORKBENCH_SIDE,center,Vector2(PANEL_WIDTH,BENCH_HEIGHT))
-		panel.render_priority = -3
+	for counter in COUNTERS:
+		var scale_xz := Vector2(500.0/1484.0,148.0/441.0)
+		var rect := Rect2(Vector2(390,317)+(counter.position-Vector2(20,18))*scale_xz,counter.size*scale_xz)
+		var center := rect.get_center()
+		counter_shadows.append(shadow_at(Vector2(center.x,rect.end.y),Vector2(rect.size.x+40,96)))
+		var face := card(island_front,WORKBENCH_SIDE,Vector3(center.x,BENCH_HEIGHT/2,rect.end.y),Vector2(rect.size.x,BENCH_HEIGHT))
+		face.render_priority = -3
+		for x in [rect.position.x,rect.end.x]:
+			var flank := card(island_front,WORKBENCH_SIDE,Vector3(x,BENCH_HEIGHT/2,center.y),Vector2(rect.size.y,BENCH_HEIGHT))
+			flank.rotation.y = PI/2
+			flank.modulate = Color("ae8d78")
+			flank.render_priority = -4
 	island = card(self,PORTS,Vector3(640,65,391),Vector2(500,148),Rect2(20,18,1484,441))
 	island.rotation.x = -PI/2
 	island.render_priority = -2
@@ -222,9 +226,8 @@ func sample_at(seconds: float) -> void:
 	var push := smoothstep(0.29,1.57,seconds)
 	hinge.rotation.y = 1.74*push
 	outside.visible = at.z > DOOR_Z + 0.4
-	var glint := smoothstep(0.30,0.64,seconds)*(1-smoothstep(0.66,1.18,seconds))
-	light.modulate = Color(1,0.81,0.42,0.90*glint)
-	glow.modulate = Color(1,0.72,0.38,0.47*glint)
+	if lever:
+		lever.modulate = Color.WHITE.lerp(Color("ffdbab"),0.4*smoothstep(0.0,0.25,seconds))
 	var lift := smoothstep(1.91,4.46,seconds)
 	var up := Vector3(0,cos(tilt),-sin(tilt))
 	# 近处的机台先露出侧面，远处的机台随后完整进入画面。
@@ -244,7 +247,7 @@ func sample_at(seconds: float) -> void:
 	island.position.y = BENCH_HEIGHT*front+0.5
 	island_front.scale.y = maxf(0.001,front)
 	island_front.visible = front > 0.02
-	counter_shadow.modulate.a = front*0.74
+	for shadow in counter_shadows: shadow.modulate.a = front*0.74
 	place_actor(seconds,up,tilt,lift)
 
 

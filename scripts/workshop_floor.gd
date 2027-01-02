@@ -55,7 +55,11 @@ func apply_level_art(level: int) -> void:
 		return
 	floor_texture = LevelArt.texture_for(level, "floor")
 	bench.texture = LevelArt.prop_texture(level, "ports", LevelArt.PORTS_FRAME)
-	bench.material = null
+	# 第 2、3 轮换成图集，仍与第一轮共用两座机台的描边。
+	var outline := ShaderMaterial.new()
+	outline.shader = preload("res://scripts/workshop_ports.gdshader")
+	outline.set_shader_parameter("advanced_atlas", true)
+	bench.material = outline
 	$"../RestPad".set_mat_texture(LevelArt.prop_texture(level, "rest_mat", LevelArt.REST_FRAME))
 	for station: String in LevelArt.MIXERS:
 		LevelArt.apply_machine(get_node("../" + station), level, LevelArt.MIXERS[station])

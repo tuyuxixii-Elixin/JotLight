@@ -12,7 +12,8 @@ var previous_focus: Control
 var was_paused := false
 var suspended: Array[Node] = []
 var modes: Array[int] = []
-var volume := 100
+const DEFAULT_VOLUME := 80
+var volume := DEFAULT_VOLUME
 var records
 var owner_state
 var opening: Tween
@@ -70,16 +71,30 @@ func _ready() -> void:
 		add_child(jump)
 	gear.tooltip_text = "设置与暂停  ·  Esc"
 	bag.attach(self)
-	volume = clampi(int(records.settings.get_value("game", "volume", 100)), 0, 100)
-	apply_volume(volume)
+	apply_volume(initial_volume(records.settings))
 	if records.settings.has_section_key("game", "fullscreen") and DisplayServer.get_name() != "headless":
 		set_screen(records.settings.get_value("game", "fullscreen"))
 
 
+static func initial_volume(settings: ConfigFile) -> int:
+	# 旧联调版使用过静音与满音量。之后玩家调到这两个值也应照常保留。
+	var saved := clampi(int(settings.get_value("game", "volume", DEFAULT_VOLUME)), 0, 100)
+	if not settings.get_value("game", "audio_initialized", false) and saved in [0, 100]:
+		return DEFAULT_VOLUME
+	return saved
+
+
 func _process(_delta: float) -> void:
-	gear.visible = not records.loading and not records.location().is_empty() and not is_instance_valid(zoom)
-	if jump: jump.visible = gear.visible and not sheet.visible
-	bag.sync()
+	var location: String = records.location()
+	var enabled: bool = not records.loading and not location.is_empty() and not is_instance_valid(zoom)
+	gear.visible = enabled and (location != "title" or sheet.visible)
+	if jump:
+		jump.visible = enabled and not sheet.visible
+		# 调试入口不能吃掉左下角木桶的点击。
+		var barrel: bool = location == "ending" and records.target().stage == "review_bucket"
+		jump.position.y = 305.0 if barrel else JUMP_HIT.position.y
+		jump.modulate.a = 0.55 if location == "title" and not jump.is_hovered() else 1.0
+	bag.sync(_delta)
 
 
 func blocks_input(event: InputEvent) -> bool:
@@ -92,6 +107,8 @@ func blocks_input(event: InputEvent) -> bool:
 
 
 func _input(event: InputEvent) -> void:
+	if bag.unfolded and event is InputEventMouseButton and event.pressed and not bag.opener.get_global_rect().has_point(event.position):
+		bag.fold_edge()
 	if event is InputEventKey and event.pressed and not event.echo and not records.loading:
 		if event.keycode == KEY_B and (bag.visible or (not sheet.visible and bag.permitted())):
 			get_viewport().set_input_as_handled()
@@ -107,6 +124,10 @@ func _input(event: InputEvent) -> void:
 		show_jump()
 		return
 	if not event.is_action_pressed("ui_cancel") or records.loading:
+		return
+	if bag.unfolded and not sheet.visible:
+		bag.fold_edge()
+		get_viewport().set_input_as_handled()
 		return
 	if sheet.visible:
 		get_viewport().set_input_as_handled()
@@ -227,6 +248,7 @@ func apply_volume(percent: float) -> void:
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(0.0001, volume / 100.0)))
 	AudioServer.set_bus_mute(0, volume == 0)
 	records.settings.set_value("game", "volume", volume)
+	records.settings.set_value("game", "audio_initialized", true)
 
 
 func is_fullscreen() -> bool:

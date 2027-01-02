@@ -42,8 +42,10 @@ static func capture(game) -> Dictionary:
 		stage = "result"
 		var sheet = game.level_transition
 		data.result_index = sheet.result_index
-		var clip: Dictionary = sheet.result_voice.playback_snapshot()
-		data.voice_time = clip.get("at", -1.0)
+		data.result_paused = sheet.result_paused
+		# 暂停时 playing 为假，但语音流和播放位置依然有效。-1 只表示没有待播放的语音。
+		var voice: AudioStreamPlayer = sheet.result_voice
+		data.voice_time = voice.get_playback_position() if voice.has_stream_playback() else -1.0
 	if stage in ["running", "result"]:
 		data.round_entry = game.round_entry.duplicate(true)
 	data.stage = stage
@@ -127,6 +129,7 @@ static func restore(game, data: Dictionary) -> void:
 			game.phase_running = true
 			var voice_time := float(data.get("voice_time", 0.0))
 			game.end_level(voice_time >= 0.0, int(data.get("result_index", 0)), maxf(0.0, voice_time))
+			game.level_transition.set_result_paused(bool(data.get("result_paused", false)))
 		_:
 			# 倒计时内读档也回到确认页，避免玩家尚未准备好就开始计时。
 			game.show_level_start()

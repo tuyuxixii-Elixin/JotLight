@@ -4,7 +4,6 @@ extends Control
 const UI = preload("res://scripts/game_ui.gd")
 const Props = preload("res://scripts/props.gd")
 const Trim = preload("res://scripts/menu_book.gd")
-const Shed = preload("res://scripts/shed_art.gd")
 const Audio = preload("res://scripts/game_audio.gd")
 const RUN := preload("res://assets/motion/run_east.png")
 const MAT := preload("res://assets/cast/mattress.png")
@@ -36,6 +35,14 @@ const CUES := {
 }
 var host
 var opener := Button.new()
+const RAIL_INSET := 16.0
+const FOLDED := 48.0
+const UNFOLDED := 120.0
+var unfolded := false
+var edge_width := FOLDED
+var idle_time := 0.0
+var edge_label: Label
+var location_before := ""
 var items_tab: Button
 var skills_tab: Button
 var grid := Control.new()
@@ -63,24 +70,48 @@ func attach(menu) -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
 	menu.add_child(opener)
 	opener.name = "Backpack"
-	opener.position = Vector2(1196,92)
-	opener.size = Vector2(73,76)
-	opener.focus_mode = FOCUS_NONE
-	opener.mouse_default_cursor_shape = CURSOR_POINTING_HAND
-	opener.tooltip_text = "背包    B"
+	_setup_rail(opener,88,FOLDED)
+	opener.tooltip_text = "展开背包栏  ·  B 直接打开"
 	opener.hide()
-	rail_skin(opener)
-	opener.draw.connect(_draw_opener)
-	opener.pressed.connect(toggle)
+	var icon := TextureRect.new()
+	icon.name = "Icon"
+	icon.texture = preload("res://assets/ui/relic/bag.png")
+	icon.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	icon.mouse_filter = MOUSE_FILTER_IGNORE
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.size = Vector2(30,28)
+	icon.position = (opener.size-icon.size)/2.0
+	opener.add_child(icon)
+	opener.pressed.connect(press_edge)
 	init_panel()
 
 
-static func rail_skin(b: Button, lit := false) -> void:
-	var edge := Color("dda8f8") if lit else Color("c19d64")
-	b.add_theme_stylebox_override("normal", Trim.box(Color("422645f7" if lit else "11302df5"),edge,2,11))
-	b.add_theme_stylebox_override("hover", Trim.box(Color("61416b" if lit else "275044"),Color("ffe1a6"),2,11))
-	b.add_theme_stylebox_override("pressed", Trim.box(Color("0f221f"),Color("fff1ba"),2,11))
-	b.add_theme_stylebox_override("focus",Trim.box(Color.TRANSPARENT,GOLD,2,11))
+# 两个入口沿设置齿轮的中轴排布。九宫格保留四角和铆钉，只改变中间面板的宽度。
+static func _setup_rail(b: Button, y: float, height: float) -> void:
+	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	for mode in ["normal","hover","pressed","focus"]:
+		b.add_theme_stylebox_override(mode,StyleBoxEmpty.new())
+	b.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	b.offset_left = -RAIL_INSET-FOLDED
+	b.offset_right = -RAIL_INSET
+	b.offset_top = y
+	b.offset_bottom = y+height
+	var plate := NinePatchRect.new()
+	plate.name = "Frame"
+	plate.texture = preload("res://assets/ui/relic/location.png")
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plate.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	plate.axis_stretch_horizontal = NinePatchRect.AXIS_STRETCH_MODE_TILE
+	for side in [SIDE_LEFT,SIDE_TOP,SIDE_RIGHT,SIDE_BOTTOM]:
+		plate.set_patch_margin(side,110)
+	plate.scale = Vector2(0.1,0.1)
+	plate.size = b.size/plate.scale
+	b.add_child(plate)
+	b.resized.connect(func(): plate.size = b.size/plate.scale)
+	b.mouse_entered.connect(func(): b.modulate = Color(1.22,1.18,1.07))
+	b.mouse_exited.connect(func(): b.modulate = Color.WHITE)
 
 
 static func _rail_label(parent: Control, title: String, rect: Rect2) -> Label:
@@ -95,16 +126,12 @@ static func _rail_label(parent: Control, title: String, rect: Rect2) -> Label:
 static func make_lamp(parent: Control, toggle_light: Callable) -> Button:
 	var b := Button.new()
 	b.name = "LampSlot"
-	b.position = Vector2(1196,178)
-	b.size = Vector2(73,85)
-	b.mouse_default_cursor_shape = CURSOR_DRAG
-	b.focus_mode = Control.FOCUS_NONE
-	b.tooltip_text = "紫光灯    L 开关 · 拖到物品上照验"
+	b.tooltip_text = "紫光灯  ·  L 开关  ·  照出隐藏墨迹"
 	b.pressed.connect(toggle_light)
 	parent.add_child(b)
-	var icon := Props.put(b,"uvlamp",Rect2(7,6,59,43))
-	icon.rotation = -0.06
-	var caption := _rail_label(b,"L   关",Rect2(3,52,67,26))
+	_setup_rail(b,154,64)
+	Props.put(b,"uvlamp",Rect2(8,9,32,24)).name = "Icon"
+	var caption := _rail_label(b,"L 关",Rect2(3,33,42,21))
 	caption.name = "Switch"
 	update_lamp(b,false)
 	return b
@@ -113,28 +140,36 @@ static func make_lamp(parent: Control, toggle_light: Callable) -> Button:
 static func update_lamp(b: Button, active: bool) -> void:
 	if b.has_meta("lit") and b.get_meta("lit") == active: return
 	b.set_meta("lit",active)
-	rail_skin(b,active)
+	b.get_node("Icon").self_modulate = Color(1.2,1.0,2.2) if active else Color.WHITE
 	var l := b.get_node("Switch") as Label
-	l.text = "L   开" if active else "L   关"
+	l.text = "L 开" if active else "L 关"
 	l.add_theme_color_override("font_color",Color("f6d6ff") if active else GOLD)
 
 
-func _draw_opener() -> void:
-	draw_satchel(opener,Vector2(36.5,29),1.0)
+func press_edge() -> void:
+	if not permitted() or host.sheet.visible: return
+	if unfolded:
+		toggle()
+		return
+	unfolded = true
+	idle_time = 0
+	opener.tooltip_text = "打开背包  ·  B"
+	Audio.effect(host,"01_paper_flip",-23)
+
+
+func fold_edge(instant := false) -> void:
+	unfolded = false
+	idle_time = 0
+	opener.tooltip_text = "展开背包栏  ·  B 直接打开"
+	if instant:
+		edge_width = FOLDED
+		opener.offset_left = -RAIL_INSET-FOLDED
+		edge_label.hide()
 
 
 static func draw_satchel(c: Control, center: Vector2, factor: float) -> void:
-	c.draw_set_transform(center,0,Vector2.ONE*factor)
-	c.draw_style_box(Trim.box(Color.TRANSPARENT, GOLD, 3, 4),Rect2(-8,-20,16,13))
-	c.draw_style_box(Trim.box(Color("ab6331"), Color("412615"), 2, 6),Rect2(-21,-15,42,35))
-	c.draw_style_box(Trim.box(Color("67351f"), Color("351d12"), 1, 4),Rect2(-23,0,46,17))
-	c.draw_style_box(Trim.box(Color("bf7543"), Color("402614"), 2, 3),Rect2(-16,2,32,17))
-	c.draw_style_box(Trim.box(Color("dd9952"), Color("402614"), 2, 6),Rect2(-21,-15,42,19))
-	c.draw_dashed_line(Vector2(-16,-10),Vector2(16,-10),Color("ffe1a7"),1.2,3)
-	for x in [-11,11]:
-		c.draw_style_box(Trim.box(Color("69422b"),Color("442218"),1,1),Rect2(x-3,-4,6,15))
-		c.draw_style_box(Trim.box(Color("d09648"),Color("ffdd8e"),1,1),Rect2(x-4,0,8,6))
-	c.draw_set_transform(Vector2.ZERO)
+	var extent := Vector2(56,50)*factor
+	c.draw_texture_rect(preload("res://assets/ui/relic/bag.png"),Rect2(center-extent/2,extent),false)
 
 
 func label(parent: Control, txt: String, rect: Rect2, px: int, tint: Color = INK) -> Label:
@@ -160,7 +195,9 @@ func control_button(parent: Control, title: String, rect: Rect2, fn: Callable) -
 
 
 func init_panel() -> void:
-	_rail_label(opener,"背包 B",Rect2(1,47,71,24))
+	edge_label = _rail_label(opener,"背包  B",Rect2(42,7,67,34))
+	edge_label.add_theme_font_size_override("font_size",17)
+	edge_label.hide()
 	items_tab = control_button(self,"物品",Rect2(36,36,179,45),set_tab.bind(false))
 	skills_tab = control_button(self,"技能",Rect2(224,36,179,45),set_tab.bind(true))
 	tabs = [items_tab, skills_tab]
@@ -218,12 +255,29 @@ func permitted() -> bool:
 	return false
 
 
-func sync() -> void:
+func sync(delta := 0.0) -> void:
 	opener.visible = not host.sheet.visible and permitted()
+	var here: String = host.records.location()
+	if here != location_before or not opener.visible:
+		if unfolded or edge_width != FOLDED: fold_edge(true)
+		location_before = here
 	if not opener.visible: return
-	# 车间右上角为冲刺计时和广播，按钮不压住它们。
-	var exam: bool = host.records.location() == "exam"
-	opener.position = Vector2(host.get_viewport().get_visible_rect().size.x-84,626 if exam else 92)
+	if unfolded:
+		if opener.is_hovered():
+			idle_time = 0.0
+		else:
+			idle_time += delta
+			if idle_time > 1.7: fold_edge()
+	var target := UNFOLDED if unfolded else FOLDED
+	edge_width = target if host.owner_state.reduce_flashes else move_toward(edge_width,target,delta*590.0)
+	opener.offset_left = -RAIL_INSET-roundf(edge_width)
+	# 标签整行能放下时才显现，折叠过程中不裁断字或边框。
+	var label_end := edge_label.get_rect().end.x + 4.0
+	edge_label.visible = edge_width > label_end
+	edge_label.modulate.a = smoothstep(label_end,UNFOLDED,edge_width)
+	# 生产时避开右上角的计时和广播，结算时回到上方给对白留空。
+	var workshop: bool = here == "exam" and not host.records.target().has_node("LevelResult")
+	opener.position.y = 560 if workshop else 88
 
 
 func can_light() -> bool:
@@ -235,6 +289,7 @@ func can_light() -> bool:
 
 
 func toggle() -> void:
+	fold_edge(true)
 	if visible:
 		host.dismiss()
 	elif permitted() and not host.sheet.visible:
@@ -333,17 +388,15 @@ func draw_lock(slot: Button) -> void:
 
 func paint_icon(parent: Control, key: String, rect: Rect2) -> void:
 	if key == "key":
-		var canvas := Control.new()
-		canvas.position = rect.position
-		canvas.size = rect.size
-		canvas.mouse_filter = MOUSE_FILTER_IGNORE
-		parent.add_child(canvas)
-		canvas.draw.connect(func():
-			var sf := minf(canvas.size.x/245,canvas.size.y/193)
-			canvas.draw_set_transform(canvas.size/2+Vector2(-65,54)*sf,-0.68,Vector2.ONE*sf)
-			Shed.paint_key(canvas)
-			canvas.draw_set_transform(Vector2.ZERO)
-		)
+		var sprite := TextureRect.new()
+		sprite.texture = preload("res://assets/ui/relic/key.png")
+		sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		sprite.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		sprite.position = rect.position
+		sprite.size = rect.size
+		sprite.mouse_filter = MOUSE_FILTER_IGNORE
+		parent.add_child(sprite)
 	elif key in ["rest","recover","sprint"]:
 		var icon := TextureRect.new()
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -427,10 +480,12 @@ func select(key: String, sfx := true) -> void:
 		"uvlamp":
 			if can_light():
 				use = "关灯    L" if target.lamp_on else "开灯    L"
-				label(preview,"按住灯筒拖动，照亮墨痕",Rect2(0,292,352,37),18,WINE)
+				label(preview,"让纸张和箱盖上的暗记显形",Rect2(0,292,352,37),18,WINE)
 			else: label(preview,"调查时使用",Rect2(0,313,352,37),19,WINE)
 		"bell":
-			if location=="ending" and target.stage=="gate": use = "刷铃通行"
+			if location=="ending" and target.stage=="gate":
+				label(preview,"点门旁的铃铛通行",Rect2(0,313,352,37),19,WINE)
+				return
 			elif location=="dorm": use = "查看"
 		"note_book_front":
 			var turn := control_button(preview,"翻到背面",Rect2(64,342,224,54),flip_notebook.bind(true))
@@ -465,5 +520,3 @@ func use_item(key: String) -> void:
 	elif location=="dorm":
 		if target.overlay.visible: target.close()
 		target.inspect_slot(key)
-	elif location=="ending" and key=="bell" and target.stage=="gate":
-		target.unlock()

@@ -5,36 +5,56 @@ const CELLS := {
 	"aze_hurt": ["aze", Rect2(839, 3, 490, 710)],
 	"aze_smile": ["aze", Rect2(1499, 4, 591, 720)],
 	"lin_anger": ["lin", Rect2(178, 0, 465, 500)],
-	"lin_shock": ["lin", Rect2(893, 0, 423, 500)],
-	"lin_hope": ["lin", Rect2(182, 512, 456, 502)],
+	"lin_shock": ["lin", Rect2(883, 0, 454, 500)],
+	"lin_base": ["linmo", Rect2(155, 0, 640, 685)],
+	"judge": ["judge", Rect2(110, 14, 832, 790)],
+	"lin_relief": ["lin", Rect2(182, 512, 456, 502)],
 	"lin_resolve": ["lin", Rect2(883, 510, 465, 504)],
 	"aze_spec": ["spec", Rect2(32, 16, 451, 1484)],
 	"lin_spec": ["spec", Rect2(498, 16, 504, 1484)]
 }
 static var cache := {}
 
-# 对白的表演提示不进入存档，恢复某一句时重新选帧。
+# 只在对话中出场。所有半身像共享一条腰线和同一个中心点。
+const HEIGHT := 370.0
+const CENTER_X := 285.0
+const WAIST := 565.0
+
 static func expression(speaker: String, line: String) -> String:
-	if speaker == "阿泽的旧声":
-		return "aze_hurt" if "想你能留" in line else "aze_startled"
-	if speaker == "阿泽": return "aze_startled" if "？" in line else "aze_smile"
+	if speaker.begins_with("阿泽"): return "aze_hurt"
+	if "山羊" in speaker: return "judge"
 	if speaker != "林默": return ""
-	for cue in ["怎么会", "为什么连", "你怎么不动", "这里装的是什么", "明明是为了", "不管我做多少", "……阿泽。", "怎么可能", "同一扇门", "被划掉", "标准化处理"]:
-		if cue in line: return "lin_shock"
-	for cue in ["你们先", "当成杂味", "为什么还要继续", "根本没想", "复检改变"]:
-		if cue in line: return "lin_anger"
-	for cue in ["已经到优秀线", "已经过 60", "我们回去吧", "能去找阿泽", "可以留棚"]:
-		if cue in line: return "lin_hope"
-	for cue in ["再努力", "只差", "配得上", "没有往复检室", "阿泽说", "我知道了", "我得", "我要", "别停", "最终校准"]:
-		if cue in line: return "lin_resolve"
-	return ""
+	if "阿泽的声音" in line: return "lin_shock"
+	if "我们回去吧" in line: return "lin_relief"
+	return "lin_base"
+
+
+static func apply_pose(face: TextureRect, key: String, shadow := false) -> void:
+	face.texture = portrait(key)
+	face.visible = face.texture != null
+	if not face.visible: return
+	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	face.stretch_mode = TextureRect.STRETCH_SCALE
+	face.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	face.size = Vector2(HEIGHT * face.texture.get_size().aspect(), HEIGHT)
+	face.position = Vector2(CENTER_X - face.size.x * 0.5, WAIST - HEIGHT)
+	face.modulate = Color("0e0b0a") if shadow else Color.WHITE
+	face.material = null
+	if key == "lin_base":
+		var matte := ShaderMaterial.new()
+		matte.shader = preload("res://scripts/ending_portrait_mask.gdshader")
+		matte.set_shader_parameter("trim_haze",true)
+		face.material = matte
 
 
 static func portrait(key: String) -> Texture2D:
 	if not CELLS.has(key): return null
 	if not cache.has(key):
 		var cell := AtlasTexture.new()
-		cell.atlas = load("res://assets/cast/state_%s.png" % CELLS[key][0])
+		var sheet: String = CELLS[key][0]
+		if sheet not in ["linmo", "judge"]: sheet = "state_" + sheet
+		cell.atlas = load("res://assets/cast/%s.png" % sheet)
 		cell.region = CELLS[key][1]
 		cell.filter_clip = true
 		cache[key] = cell

@@ -24,7 +24,7 @@ func _ready() -> void:
 	total_steps = products.size() + (2 if game.current_phase == 2 else 1)
 	instructions = Panel.new()
 	instructions.name = "PracticeInstructions"
-	instructions.position = Vector2(14, 592)
+	instructions.position = Vector2(14, 556)
 	instructions.size = Vector2(282, 100)
 	instructions.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var style := StyleBoxFlat.new()

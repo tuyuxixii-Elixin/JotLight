@@ -106,6 +106,18 @@ func slot(index: int) -> Dictionary:
 	return _read("slot_%d" % index)
 
 
+func latest_save() -> Dictionary:
+	# 只读取真实存档。chapter() 还会为没到过的关卡生成试跑数据。
+	var latest := {}
+	for key in ["slot_1", "slot_2", "slot_3", "chapter_1", "chapter_2", "chapter_3", "chapter_4"]:
+		var record := _read(key)
+		var stamp = record.get("time")
+		# 存档时间为固定宽度的本地日期时间。同秒优先手动存档。
+		if stamp is String and stamp.length() == 19 and stamp > latest.get("time", ""):
+			latest = record
+	return latest
+
+
 func slot_exists(index: int) -> bool:
 	return FileAccess.file_exists(directory + "slot_%d.json" % index)
 

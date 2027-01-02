@@ -8,7 +8,7 @@ const CREAM := Color("fff0cf")
 const SUB := Color("715333")
 const RULE := Color("a17e4b88")
 const PHOTOS := [
-	preload("res://assets/feishu/sc_corridor.png"), preload("res://assets/feishu/sc_shed.png"),
+	preload("res://assets/ui/title_059.png"), preload("res://assets/feishu/sc_shed.png"),
 	preload("res://assets/feishu/sc_workshop_floor.png"), preload("res://assets/workshop/round_2/floor.png"),
 	preload("res://assets/workshop/round_3/floor.png"), preload("res://assets/feishu/gate_off.png"),
 ]
@@ -23,6 +23,7 @@ var nav: Array[Button] = []
 var selected := 0
 var help_tab := 0
 var confirming := false
+var confirm_from_title := false
 var screen_button: Button
 var config_page := false
 var debug_open := false
@@ -120,7 +121,7 @@ func photo(parent: Control, texture: Texture2D, bounds: Rect2) -> TextureRect:
 func open() -> void:
 	var location: String = records.location()
 	status.text = "—  游 戏 设 置  —" if location == "title" else "—  游 戏 暂 停  —"
-	resume.text = "返回游戏" if location == "title" else "继续游戏"
+	resume.text = "合上手册" if location == "title" else "继续游戏"
 	nav[5].disabled = location == "title"
 	rule_index = unlocked_rules()
 	help_tab = 1 if location == "exam" else 0
@@ -151,6 +152,7 @@ func select(index: int) -> void:
 
 func clear_page(title: String, note: String) -> void:
 	confirming = false
+	confirm_from_title = false
 	config_page = false
 	debug_open = false
 	heading.text = title
@@ -339,6 +341,9 @@ func confirm(title: String, detail: String, verb: String, callback: Callable, pi
 
 
 func cancel_confirmation() -> void:
+	if confirm_from_title:
+		host.dismiss()
+		return
 	select(selected if selected < 4 else 0)
 	nav[selected].grab_focus()
 
@@ -419,8 +424,8 @@ func show_debug() -> void:
 		"dorm":
 			if target.phase == "intro": checkpoint = 8+clampi(target.index,0,9)
 			if target.phase == "exit":
-				section = 2 if target.index < 3 else 3
-				checkpoint = target.index if section == 2 else target.index - 3
+				section = 2 if target.index == 0 else 3
+				checkpoint = 0 if section == 2 else target.index - 1
 			if target.phase == "door_wait":
 				section = 3
 				checkpoint = 5

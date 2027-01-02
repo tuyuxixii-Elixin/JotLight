@@ -18,14 +18,13 @@ const PAPER_PAGES := ["letter", "back", "rules", "record", "record_back"]
 const PAPER_ART := Rect2(436,72,408,489)
 const RULES_ART := Rect2(433,47,414,576)
 const ITEM_ART := Rect2(440,124,400,351)
+const LAMP_USE := "紫光能照出纸上被刮掉的字，\n也能看清黑漆下的编号。"
 const LETTER_INK := Rect2(492,234,173,42)
 const CRATE_ART := Rect2(432,82,416,365)
 const CRATE_INK := Rect2(574,307,148,49)
 const Lantern = preload("res://scripts/dorm_lantern.gd")
 const Hotspot = preload("res://scripts/dorm_hotspot.gd")
-const LINMO = preload("res://assets/cast/linmo.png")
 const Actors = preload("res://scripts/actor_states.gd")
-const MATTE = preload("res://scripts/ending_portrait_mask.gdshader")
 var lantern := Lantern.new()
 const FieldBag = preload("res://scripts/field_bag.gd")
 var item_note: Label
@@ -53,12 +52,10 @@ const HINTS := {
 	"rules":"活着，就一定会有杂味。那怎样才算合格？"
 }
 @export_group("对话立绘")
-@export var goat_portrait: Texture2D
-@export var aze_portrait: Texture2D
 @onready var portrait: TextureRect = $Portrait
 @onready var bucket: Button = $Bucket
 @onready var state = get_node("/root/RunState")
-@onready var next: Button = $EnterButton
+var next: Button
 @onready var words: Label = $DialogueLabel
 var art = Art.new()
 var strip = Strip.new()
@@ -71,7 +68,8 @@ var has_lamp := false
 var grass_hint := false
 var lid_closed := false
 var spots := []
-var status: Label
+const Bulletin = preload("res://scripts/farm_bulletin.gd")
+var status := Bulletin.new()
 var skip: Button
 var overlay: ColorRect
 var title: Label
@@ -95,7 +93,7 @@ const Audio = preload("res://scripts/game_audio.gd")
 const NARRATION := {
 	"paper": "linmo_02", "friend": "aze_27", "grass": "aze_28",
 	"anger": "linmo_03", "silence": "linmo_03", "promise": "aze_29",
-	"passage": "linmo_05", "hand": "linmo_06",
+	"hand": "linmo_06",
 	"note": "linmo_07",
 }
 const Sound = preload("res://scripts/prologue_sound.gd")
@@ -107,11 +105,9 @@ var elapsed := 0.0
 var clock := 0.0
 var paused_story := false
 var pause_btn: Button
-var gate_caption: Label
 var workroom_handle: Button
 var door_prompt: Label
 var dialogue := DialogueView.new()
-var header: ColorRect
 var idle := 0.0
 var warned := false
 var warning_left := 0.0
@@ -177,31 +173,28 @@ func _ready():
 	art.mouse_filter = MOUSE_FILTER_IGNORE
 	move_child(art,0)
 	place(reel,Rect2(0,0,1280,720))
-	reel.aze = aze_portrait
 	reel.room_art = art
 	reel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	header = band(Rect2(0,0,1280,65),"0c1413e5")
 	dialogue.words = words
+	dialogue.with_controls = true
 	dialogue.position = DialogueView.BOUNDS.position
 	dialogue.size = DialogueView.BOUNDS.size
 	add_child(dialogue)
-	status = label_at(Rect2(35,10,376,46),19,"efd39d")
-	gate_caption = label_at(Rect2(375,618,530,58),26,"ffdda3")
-	gate_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	gate_caption.add_theme_stylebox_override("normal",skin("171c18ed","ccaa70"))
-	gate_caption.text = "特邀终审  ·  凭铃通行"
-	status.add_theme_color_override("font_outline_color",Color("121411bf"))
-	status.add_theme_constant_override("outline_size",5)
-	move_child(next,-1)
-	next.position = Vector2(1060,17)
-	next.size = Vector2(137,40)
-	style(next)
-	next.pressed.connect(advance)
-	skip = make_button(Rect2(738,17,144,40),"跳过回忆",explore)
-	pause_btn = make_button(Rect2(894,17,153,40),"暂停  ·  P",toggle_pause)
-	next.tooltip_text = "也可按空格或左键点击画面"
+	dialogue.sheet.gui_input.connect(func(event: InputEvent):
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			dialogue.sheet.accept_event()
+			next_room_line()
+	)
+	status.name = "FarmBulletin"
+	status.position = Vector2(18,14)
+	add_child(status)
+	next = dialogue.next_button
+	pause_btn = dialogue.pause_button
+	skip = dialogue.skip_button
 	workroom_handle = place(Button.new(), Reel.HANDLE_BOUNDS)
 	workroom_handle.name = "WorkroomHandle"
+	workroom_handle.set_script(Hotspot)
+	workroom_handle.set("shape_test",Reel.Door.hit_handle)
 	workroom_handle.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	workroom_handle.focus_mode = FOCUS_NONE
 	for variant in ["normal","hover","pressed","focus","disabled"]:
@@ -278,6 +271,15 @@ func _input(event):
 			cancel_room_drag()
 		return
 	if phase == "room":
+		if dialogue.visible and event is InputEventKey and event.pressed and not event.echo:
+			if event.keycode == KEY_SPACE:
+				get_viewport().set_input_as_handled()
+				next_room_line()
+				return
+			if event.keycode == KEY_P or (event.keycode == KEY_ESCAPE and paused_story):
+				get_viewport().set_input_as_handled()
+				toggle_pause()
+				return
 		if event is InputEventMouse:
 			keyboard_focus = false
 			if handle_tool(event):
@@ -287,11 +289,14 @@ func _input(event):
 		elif event is InputEventKey and event.pressed and event.keycode in [KEY_TAB, KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN]:
 			keyboard_focus = true
 	if leaving or phase not in ["intro","exit","door_wait"]: return
+	if phase in ["intro","exit"] and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+		get_viewport().set_input_as_handled()
+		skip_segment()
+		return
 	if not event is InputEventKey or not event.pressed or event.echo: return
 	if event.keycode == KEY_SPACE:
 		get_viewport().set_input_as_handled()
-		if phase == "door_wait": leave_room()
-		else: advance()
+		if phase != "door_wait": advance()
 	elif (event.keycode == KEY_P or (event.keycode == KEY_ESCAPE and paused_story)) and phase != "door_wait":
 		get_viewport().set_input_as_handled()
 		toggle_pause()
@@ -304,9 +309,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		advance()
 
+func skip_segment() -> void:
+	if leaving or (not dialogue.silent and skip.disabled): return
+	if paused_story: toggle_pause()
+	if phase == "intro": explore()
+	elif phase == "exit": wait_at_workroom_door()
+
+
 func toggle_pause():
 	paused_story = not paused_story
-	pause_btn.text = "播放  ·  P" if paused_story else "暂停  ·  P"
+	if paused_story and phase == "room": cancel_room_drag()
+	dialogue.set_paused(paused_story)
 	apply_story_audio_pause()
 
 func apply_story_audio_pause() -> void:
@@ -321,13 +334,13 @@ func narrate(play_cue := true, keep_morning_voice := false):
 	lantern.hide()
 	toast.hide()
 	art.hide()
-	header.hide()
 	lamp.hide()
 	reel.show()
-	pause_btn.show()
-	next.show()
-	skip.visible = phase == "intro"
-	var line = (INTRO if phase == "intro" else EXIT)[index]
+	var lines := INTRO if phase == "intro" else EXIT
+	var line: Array = lines[index]
+	var more_dialogue := lines.slice(index+1).any(func(cue: Array): return not cue[3].is_empty())
+	dialogue.sheet.mouse_filter = MOUSE_FILTER_IGNORE
+	dialogue.bind_controls(advance,skip_segment if more_dialogue else Callable(),toggle_pause,paused_story,"下一句")
 	var id: String = line[1]
 	if phase == "intro" and index in range(2,8):
 		state.soundtrack.start("memory", true, 1.0)
@@ -339,11 +352,9 @@ func narrate(play_cue := true, keep_morning_voice := false):
 	reel.frame(id,clock,line[0],elapsed)
 	set_actor(line[2],id)
 	words.text = line[3]
-	dialogue.visible = not words.text.is_empty()
-	status.text = "丰饶牧场    /    第六日 · 深夜" if phase == "intro" and index in range(2,9) else "丰饶牧场    /    第七日 · 059"
-	gate_caption.visible = id == "gate"
-	skip.text = "开始探索" if id == "empty" else "跳过回忆"
-	next.text = "走近房门" if id == "waste" else "下一幕 · 空格"
+	dialogue.show()
+	dialogue.set_silent(words.text.is_empty())
+	status.edition(phase == "intro" and index in range(2,9))
 	words.modulate.a = 0.0
 	if not play_cue: return
 	if not keep_morning_voice: voice.stop()
@@ -363,11 +374,9 @@ func narrate(play_cue := true, keep_morning_voice := false):
 			if not keep_morning_voice:
 				voice.speak("morning", Reel.MORNING_SECOND_LINE)
 		"empty": sound.morning()
-		"passage":
+		"entry":
 			sound.hall()
-			sound.cue("watch",-10)
-		"gate": sound.cue("bell",-16)
-		"entry": voice.speak("workroom_call")
+			voice.speak("workroom_call")
 		"hand": sound.cue("watch",-10)
 		"note": Audio.effect(self, "01_paper_flip", -16)
 		"answer": voice.speak("two_procedures")
@@ -391,6 +400,11 @@ func story_line_duration(line: Array) -> float:
 func draw_story_frame(line: Array, duration: float) -> void:
 	# 配音决定停留时长，画面动作仍沿用原分镜进度和关键帧。
 	var visual_clock := minf(clock / duration, 1.0) * float(line[0])
+	# 按插入、旋转、解锁的动作时刻触发。在切换存档时不补放短音。
+	if line[1] == "threshold" and not state.records.loading:
+		if reel.t < 0.52 and visual_clock >= 0.52: Audio.effect(self,"05_dial",-14)
+		if reel.t < 0.91 and visual_clock >= 0.91: Audio.effect(self,"05_unlock")
+		if reel.t < 1.16 and visual_clock >= 1.16: sound.cue("door_departure",-15)
 	reel.frame(line[1], visual_clock, line[0], elapsed + visual_clock)
 	words.modulate.a = smoothstep(0.0, 0.27, clock)
 
@@ -406,27 +420,28 @@ func _process(delta):
 		draw_story_frame(line, duration)
 		if clock >= duration: advance(true)
 		return
-	if phase != "room": return
+	if phase == "door_wait":
+		clock += delta
+		reel.frame("workshop_door",clock,1.0,elapsed)
+		return
+	if phase != "room" or paused_story: return
 	update_prop_focus(delta)
 	if overlay.visible: return
 	idle += delta
 	if warning_left > 0:
 		warning_left -= delta
 		if warning_left <= 0:
-			dialogue.set_speaker("林默")
-			portrait.hide()
-			words.text = "要是能到 85，就能进终审——就能去找阿泽。"
+			answer_warning()
 	elif idle > 24:
 		idle = 0
-		if not state.has_wool: words.text = "阿泽的草铺上，有一撮白色的东西。"
-		elif not art.cleared: words.text = "左边的柜门被挡住了。把料桶往右拖试试。"
-		elif not has_lamp: words.text = "质检用的灯……还在左边的柜子里吗？"
-		elif not found.has("letter"): words.text = "用紫光灯照照桌上的终审函。"
-		elif not state.has_bell: words.text = "铁皮料箱上的黑漆下面，好像有一串数字。"
-		elif not rules_read: words.text = "门上的细则还没看。"
-		elif not has_room_key: words.text = "钥匙就挂在门上，把它拖向门闩试试。"
-		else: words.text = "该出门了。"
-	dialogue.visible = not words.text.is_empty()
+		if not state.has_wool: speak("阿泽的草铺上，有一撮白色的东西。")
+		elif not art.cleared: speak("左边的柜门被挡住了。把料桶往右拖试试。")
+		elif not has_lamp: speak("质检用的灯……还在左边的柜子里吗？")
+		elif not found.has("letter"): speak("用紫光灯照照桌上的终审函。")
+		elif not state.has_bell: speak("铁皮料箱上的黑漆下面，好像有一串数字。")
+		elif not rules_read: speak("门上的细则还没看。")
+		elif not has_room_key: speak("钥匙就挂在门上，把它拖向门闩试试。")
+		else: speak("该出门了。")
 
 func advance(automatic := false):
 	if leaving or phase not in ["intro","exit"]: return
@@ -446,16 +461,15 @@ func wait_at_workroom_door():
 	voice.stop()
 	phase = "door_wait"
 	portrait.hide()
-	status.text = "丰饶牧场    /    第七日 · 059"
+	status.edition(false)
 	skip.hide()
-	gate_caption.hide()
+	clock = 0.0
 	dialogue.hide()
 	pause_btn.hide()
 	next.hide()
 	reel.set_handle_highlight(false)
 	reel.frame("workshop_door",0.0,1.0,elapsed)
-	door_prompt.text = "空格  ·  点击门把手"
-	door_prompt.show()
+	door_prompt.hide()
 	workroom_handle.show()
 
 func leave_room():
@@ -486,17 +500,11 @@ func explore():
 	art.exploring = true
 	art.modulate = Color("c8d6ce")
 	sound.morning()
-	gate_caption.hide()
-	dialogue.show()
-	header.show()
-	skip.hide()
-	next.hide()
-	pause_btn.hide()
 	for b in spots: b.show()
-	words.modulate.a = 1.0
-	dialogue.set_speaker("林默")
-	status.text = "第七日    /    059"
-	words.text = "天亮了。阿泽一夜没回，草铺早凉了。他走得急，先在棚里四处找找看落了什么东西。"
+	status.edition(false)
+	# 防止点在纸面文字上时，鼠标事件穿透至物品或下层场景。
+	dialogue.sheet.mouse_filter = MOUSE_FILTER_STOP
+	speak("天亮了。阿泽一夜没回，草铺早凉了。他走得急，先在棚里四处找找看落了什么东西。")
 	if not state.records.loading: voice.speak("linmo_04")
 	refresh()
 
@@ -538,54 +546,47 @@ func update_prop_focus(delta: float) -> void:
 	art.set_prop_focus(target.name if active else &"", delta, active and (target.button_pressed or dragging))
 
 func set_actor(who: String, id := "") -> void:
-	var right := who.begins_with("阿泽") or "广播" in who
-	dialogue.set_speaker(who,right)
+	dialogue.set_speaker(who)
 	portrait.hide()
-	if who.is_empty() or id in ["dawn","sun","empty","paper","threshold"]: return
-	var crop := AtlasTexture.new()
-	var matte: ShaderMaterial
-	var expression: String = {"anger":"lin_anger","passage":"lin_shock","hand":"lin_hope","note":"lin_resolve","anomaly":"lin_shock"}.get(id, "")
-	if who.begins_with("阿泽"):
-		# 回忆不提前揭示阿泽的面孔。说话和倾听时保持同一景别。
-		portrait.material = null
-		portrait.texture = aze_portrait
-		portrait.stretch_mode = TextureRect.STRETCH_SCALE
-		portrait.position = Reel.SHADOW.position
-		portrait.size = Reel.SHADOW.size
-		portrait.show()
-		return
-	elif "广播" in who:
-		crop.atlas = goat_portrait
-		crop.region = Rect2(110,14,832,790)
-	elif not expression.is_empty():
-		crop = Actors.portrait(expression) as AtlasTexture
-	else:
-		crop.atlas = LINMO
-		crop.region = Rect2(110,0,815,760)
-		matte = ShaderMaterial.new()
-		matte.shader = MATTE
-		matte.set_shader_parameter("trim_haze",true)
-	if not crop.atlas: return
-	crop.filter_clip = true
-	var height := 298.0 if phase == "room" else 343.0
-	portrait.material = matte
-	portrait.texture = crop
-	portrait.stretch_mode = TextureRect.STRETCH_SCALE
-	portrait.size = Vector2(height*crop.region.size.aspect(),height)
-	portrait.position = Vector2((1034 if right else 224) - portrait.size.x*0.5,587-height)
-	portrait.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	portrait.show()
+	match id:
+		"friend","grass","promise": Actors.apply_pose(portrait,"aze_hurt",true)
+		"anger","silence": Actors.apply_pose(portrait,"lin_anger")
+		"hand","note": Actors.apply_pose(portrait,"lin_base")
+		"answer": Actors.apply_pose(portrait,"judge")
 
 
 func speak(line: String, who := "林默") -> void:
-	if overlay.visible and not line.is_empty():
-		set_actor(who, "anomaly" if page in HINTS and line == HINTS[page] else "")
-	else:
-		portrait.hide()
-		dialogue.set_speaker(who)
+	if paused_story: toggle_pause()
+	voice.stop()
+	portrait.hide()
+	dialogue.set_speaker(who)
 	words.modulate.a = 1
 	words.text = line
+	dialogue.set_silent(line.is_empty())
 	dialogue.visible = not line.is_empty()
+	if dialogue.visible:
+		var has_reply := not overlay.visible and warning_left > 0 and line == Reel.WARNING
+		dialogue.bind_controls(next_room_line,skip_warning if has_reply else Callable(),toggle_pause,paused_story,"下一句")
+
+
+func next_room_line() -> void:
+	# 调查对白只影响字幕和语音，翻页、拾取和开门始终由各自的交互触发。
+	if phase != "room" or not dialogue.visible: return
+	idle = 0.0
+	if not overlay.visible and warning_left > 0 and words.text == Reel.WARNING:
+		answer_warning()
+	else:
+		speak("")
+
+
+func answer_warning() -> void:
+	warning_left = 0.0
+	speak("要是能到 85，就能进终审——就能去找阿泽。")
+
+
+func skip_warning() -> void:
+	warning_left = 0.0
+	next_room_line()
 
 
 func _build_inventory() -> void:
@@ -680,7 +681,7 @@ func paper_light(area: Rect2, radial: bool, tint: Color) -> TextureRect:
 func refresh() -> void:
 	var n := int(state.has_wool) + int(found.has("letter")) + int(state.has_bell)
 	state.cortisol = n*5
-	status.text = "第七日    /    059     ·     皮质醇  %d / 100" % state.cortisol
+	status.edition(false,state.cortisol)
 	lamp.visible = has_lamp and phase == "room"
 	FieldBag.update_lamp(lamp,lamp_on)
 	bucket.visible = not art.cleared and not overlay.visible
@@ -720,7 +721,7 @@ func update_light() -> void:
 		return
 	if not has_lamp:
 		hint.text = "左边的柜子里有一支质检灯。" if page == "crate" else ""
-	elif not lamp_on: hint.text = "拖动紫光灯，照一照这里。"
+	elif not lamp_on: hint.text = "打开紫光灯，照出隐藏的字迹。"
 	else: show_progress(floori(coverage[page].size()*100.0 / Strip.CELLS))
 
 
@@ -731,7 +732,6 @@ func reset_gesture() -> void:
 	lantern.hide()
 	lamp_dragging = false
 	lamp_pressed = false
-	if prop_grab == "locker": exhibit.position = ITEM_ART.position
 	if prop_grab == "leave": clue_art.position = ITEM_ART.position
 	if prop_grab == "key": art.key_drag = false
 	prop_grab = ""
@@ -752,6 +752,10 @@ func handle_tool(event: InputEventMouse) -> bool:
 	var moving := event is InputEventMouseMotion
 	var on_lamp := lamp.visible and lamp.get_rect().has_point(at)
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+		# 单句的跳过键不可用，右键也不能穿透去关灯或收起物件。
+		if dialogue.visible:
+			if not skip.disabled: skip_warning()
+			return true
 		if lamp_on: toggle_lamp()
 		elif overlay.visible: close()
 		else: return false
@@ -782,15 +786,14 @@ func handle_tool(event: InputEventMouse) -> bool:
 	if prop_grab == "key":
 		if moving:
 			art.key_drag = true
-			art.key_at = at-Vector2(0,9)
+			art.key_at = at
 			art.queue_redraw()
 		if left and not event.pressed:
 			var use_now := at.distance_to(Art.KEY_HOLE) < 85.0
 			reset_gesture()
 			pick_key()
 			if use_now and art.ready_door:
-				door()
-				use_action()
+				unlock_door(at)
 		return true
 	if left and event.pressed and not overlay.visible and key_button.visible and key_button.get_rect().has_point(at):
 		prop_grab = "key"
@@ -816,11 +819,11 @@ func inspect_input(event: InputEvent) -> void:
 	if not event is InputEventMouse: return
 	var at: Vector2 = event.position
 	if event is InputEventMouseMotion and not prop_grab.is_empty():
-		if prop_grab == "locker": exhibit.position = ITEM_ART.position + at-grab_from
-		elif prop_grab == "leave": clue_art.position = ITEM_ART.position + at-grab_from
+		if prop_grab == "leave": clue_art.position = ITEM_ART.position + at-grab_from
 		return
 	if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT: return
 	if event.pressed:
+		if page == "locker" and exhibit.get_rect().has_point(at): return
 		if exhibit.get_rect().has_point(at) or (clue_art.visible and clue_art.get_rect().has_point(at)):
 			prop_grab = page
 			grab_from = at
@@ -829,10 +832,7 @@ func inspect_input(event: InputEvent) -> void:
 	if prop_grab == "" or prop_grab != page: return
 	prop_grab = ""
 	var delta: Vector2 = at-grab_from
-	if page == "locker":
-		exhibit.position = ITEM_ART.position
-		if delta.length() < 10 or delta.length() > 60: use_action()
-	elif page == "leave":
+	if page == "leave":
 		clue_art.position = ITEM_ART.position
 		if delta.length() < 10 or at.distance_to(Art.KEY_HOLE)<120: use_action()
 	elif page in ["letter","back","record","record_back"]:
@@ -865,7 +865,7 @@ func sheet(key: String, heading: String, line := "", footer := "", choice := "")
 		art.pivot_offset = focus
 		if shot_tween: shot_tween.kill()
 		shot_tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		shot_tween.tween_property(art,"scale",Vector2(1.075,1.075),0.24)
+		if key != "leave": shot_tween.tween_property(art,"scale",Vector2(1.075,1.075),0.24)
 		overlay.modulate.a = 0.0
 		shot_tween.tween_property(overlay,"modulate:a",1.0,0.19)
 	var bounds := ITEM_ART
@@ -898,7 +898,7 @@ func sheet(key: String, heading: String, line := "", footer := "", choice := "")
 	title.visible = key not in PAPER_PAGES and key not in ["lock_note","crate","opened"]
 	body.text = line
 	speak(line)
-	hint.text = footer
+	hint.text = LAMP_USE if key == "locker" else footer
 	action.text = choice
 	action.visible = not choice.is_empty()
 	dial.visible = key == "crate"
@@ -985,7 +985,7 @@ func locker() -> void:
 	art.cabinet_open = true
 	if has_lamp: maintenance_tag()
 	else:
-		sheet("locker","紫光灯","","按住灯身拖起，或直接点它。","拾取紫光灯")
+		sheet("locker","紫光灯","",LAMP_USE,"拾取紫光灯")
 		Audio.effect(self,"03_search",-17.0)
 
 
@@ -1061,25 +1061,23 @@ func use_action() -> void:
 		"crate": unlock()
 		"opened","record_back": record()
 		"record": sheet("record_back","","","","翻回正面")
-		"leave":
-			if not has_room_key or not art.ready_door: return
-			sound.cue("door_departure",-15)
-			Audio.effect(self,"05_unlock")
-			overlay.hide()
-			page = ""
-			if shot_tween: shot_tween.kill()
-			art.scale = Vector2.ONE
-			art.exploring = false
-			art.queue_redraw()
-			var motion := create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-			motion.tween_method(func(value: float):
-				art.bolt = value
-				art.queue_redraw()
-			,0.0,1.0,0.55)
-			phase = "exit"
-			elapsed = 0.0
-			index = 0
-			narrate()
+		"leave": unlock_door()
+
+
+func unlock_door(tip := Art.KEY_HOLE + Vector2(-96,67)) -> void:
+	if phase != "room" or not has_room_key or not art.ready_door: return
+	if paused_story: toggle_pause()
+	overlay.hide()
+	page = ""
+	if shot_tween: shot_tween.kill()
+	art.exploring = false
+	art.focus_strength = 0.0
+	art.key_at = tip
+	art.queue_redraw()
+	phase = "exit"
+	elapsed = 0.0
+	index = 0
+	narrate()
 
 
 func show_progress(percent: int) -> void:
@@ -1101,7 +1099,7 @@ func reveal() -> void:
 
 
 func grass_hover() -> void:
-	if phase == "room" and not overlay.visible and state.has_bell and not grass_hint and not state.ate_fodder:
+	if phase == "room" and not paused_story and not overlay.visible and state.has_bell and not grass_hint and not state.ate_fodder:
 		grass_hint = true
 		sound.cue("bell",-14)
 		if warning_left <= 0: speak("……叮。")
@@ -1135,7 +1133,7 @@ func door() -> void:
 	if not has_room_key:
 		speak("钥匙挂在门边。把它拖到门闩上。")
 		return
-	sheet("leave","宿舍钥匙","","将钥匙拖到门闩上。","用钥匙开门")
+	sheet("leave","宿舍钥匙","","","用钥匙开门")
 
 
 func menu_snapshot() -> Dictionary:
@@ -1152,6 +1150,9 @@ func menu_snapshot() -> Dictionary:
 		"voice": voice.playback_snapshot()
 	}
 	if phase == "intro": return data
+	if phase == "exit":
+		data["exit_cue"] = EXIT[index][1]
+		data["key_tip"] = [art.key_at.x,art.key_at.y]
 	# 用编号数组追踪已扫过的格子，避免 JSON 把整数键变成字符串。
 	data.merge({
 		"cleared": art.cleared, "cabinet_open": art.cabinet_open, "has_lamp": has_lamp, "lamp_on": lamp_on,
@@ -1171,11 +1172,36 @@ func menu_snapshot() -> Dictionary:
 func restore_menu_snapshot(data: Dictionary) -> void:
 	# 在新场景就绪且 RunState 还原之后调用。开门淡出一律回到门把手处。
 	var saved_phase := str(data.get("phase", "intro"))
+	var restart_cue := false
+	if saved_phase == "exit":
+		var tip: Array = data.get("key_tip", [972,300])
+		if tip.size() == 2: art.key_at = Vector2(tip[0],tip[1])
+		# 旧版在解锁和工作间之间有两个过场。旧档在其中一段时从进门广播接续。
+		if data.has("exit_cue"):
+			for j in EXIT.size():
+				if EXIT[j][1] == data.exit_cue:
+					data = data.duplicate()
+					data.index = j
+					break
+		elif not data.get("review_jump",false):
+			data = data.duplicate()
+			var old_index := int(data.get("index",0))
+			data.index = 0 if old_index == 0 else maxi(1,old_index-2)
+			data.elapsed = 0.0
+			for j in mini(data.index,EXIT.size()): data.elapsed += EXIT[j][0]
+			if old_index < 3:
+				data.clock = float(data.get("clock",0))*EXIT[0][0]/3.0 if old_index == 0 else 0.0
+				data.erase("voice")
+				data.erase("audio")
+				restart_cue = true
 	elapsed = maxf(0.0, float(data.get("elapsed", 0.0)))
 	if saved_phase in ["room", "exit", "door_wait"]:
 		index = clampi(int(data.get("index", 0)), 0, INTRO.size())
 		clock = maxf(0.0, float(data.get("clock", 0.0)))
 		_restore_room(data)
+		# 在恢复物品页后再恢复对白，避免翻页前的原文覆盖显影提示或已收起的独白。
+		if saved_phase == "room" and data.has("words"):
+			speak(str(data.words),str(data.get("speaker", "林默")))
 	if saved_phase == "door_wait":
 		sound.hall()
 		wait_at_workroom_door()
@@ -1185,11 +1211,10 @@ func restore_menu_snapshot(data: Dictionary) -> void:
 		index = clampi(int(data.get("index", 0)), 0, lines.size() - 1)
 		if phase == "exit":
 			art.exploring = false
-			art.bolt = 1.0
 			if index > 0: sound.hall()
 		elif index >= 9:
 			sound.morning()
-		narrate(data.get("review_jump", false))
+		narrate(restart_cue or data.get("review_jump", false))
 		var line: Array = lines[index]
 		var duration := story_line_duration(line)
 		clock = clampf(float(data.get("clock", 0.0)), 0.0, duration)
@@ -1198,7 +1223,7 @@ func restore_menu_snapshot(data: Dictionary) -> void:
 		sound.restore_playback(data.audio)
 	if data.get("voice") is Dictionary:
 		voice.restore_playback(data.voice)
-	if phase in ["intro", "exit"] and data.get("paused_story", false):
+	if dialogue.visible and data.get("paused_story", false):
 		toggle_pause()
 
 
@@ -1228,14 +1253,11 @@ func _restore_room(data: Dictionary) -> void:
 	if data.get("phase") == "door_wait": return
 	explore()
 	if data.get("phase") == "exit": return
-	dialogue.set_speaker(str(data.get("speaker", "林默")))
-	words.text = str(data.get("words", words.text))
-	dialogue.visible = not words.text.is_empty()
 	var inspection = data.get("sheet")
 	if not inspection is Dictionary: return
 	var key := str(inspection.get("page", ""))
 	if key != "lock_note" and not PICTURES.has(key): return
 	sheet(key, str(inspection.get("title", "")), str(inspection.get("body", "")),
 		str(inspection.get("hint", "")), str(inspection.get("action", "")))
-	hint.text = str(inspection.get("hint", hint.text))
+	if key != "locker": hint.text = str(inspection.get("hint", hint.text))
 	if key == "crate": dial.show()

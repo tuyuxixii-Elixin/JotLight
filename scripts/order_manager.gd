@@ -75,7 +75,9 @@ func configure_phase(phase: int) -> void:
 	products.clear()
 	# 后两关订单同排显示，给上方机器的铜盖留出空间。
 	order_container.scale = Vector2.ONE if phase == 1 else Vector2(0.75, 0.75)
-	order_container.position = Vector2(455, 10) if phase == 1 else Vector2(365, 0)
+	# 第一轮的大票放在原味机右侧，后两轮的票据按实际槽位宽度居中。
+	order_container.size = Vector2(260 * capacity + 44 * (capacity - 1), 72)
+	order_container.position = Vector2(711, 5) if phase == 1 else Vector2(640 - order_container.size.x * 0.375, 0)
 	# 后两关相邻卡面落地放大时仍留出间距。
 	order_container.add_theme_constant_override("separation", 44)
 	if phase == 2:
@@ -221,7 +223,7 @@ func create_order(practice_product := "", entry_delay := 0.0, restoring := false
 	panel.color = Color.TRANSPARENT
 	var flavor: String = UI.FLAVORS[order.product.trim_suffix("牛奶")]
 	UI.image(face,"order_"+flavor,Rect2(0,0,260,72),true)
-	UI.ink(label,Rect2(194,15,37,44),27,UI.DOT_MATRIX_FONT)
+	UI.number(label, Rect2(190, 22, 40, 40), 24)
 	order["limit"] = order_duration
 	order["track"] = UI.image(face,"fill_inner_green",Rect2(46,60,206,6))
 	order["track"].texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR

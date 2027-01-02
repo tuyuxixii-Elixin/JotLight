@@ -58,11 +58,11 @@ func draw_sprint() -> void:
 	var active: bool = player.boost_left > 0
 	var ready: bool = player.cooldown <= 0
 	var state := "加速中" if active else ("冲刺" if ready else "%.1f 秒" % player.cooldown)
-	plate(1111,104,168,38)
-	text_at(1111,127,168,"Shift   "+state,16,MINT if ready or active else IVORY)
+	plate(1030,104,168,38)
+	text_at(1030,127,168,"Shift   "+state,16,MINT if ready or active else IVORY)
 	var fill: float = 1.0 - player.cooldown / player.RECHARGE
-	draw_rect(Rect2(1122,133,146,4),TRACK)
-	draw_rect(Rect2(1122,133,146*fill,4),MINT)
+	draw_rect(Rect2(1041,133,146,4),TRACK)
+	draw_rect(Rect2(1041,133,146*fill,4),MINT)
 
 
 func draw_machine_prompt():

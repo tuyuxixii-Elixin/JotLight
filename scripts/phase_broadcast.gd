@@ -1,5 +1,6 @@
 extends Label
 const UI = preload("res://scripts/game_ui.gd")
+const WorkshopPrint = preload("res://scripts/workshop_print.gd")
 
 @onready var manager = $"../../GameManager"
 
@@ -36,6 +37,7 @@ var rested := false
 var rest_time := 0.0
 var fade: Tween
 var badge: TextureRect
+var panel := StyleBoxEmpty.new()
 var bell := Cue.new()
 var voice := GoatVoice.new()
 var pending_voices: Array[String] = []
@@ -49,18 +51,15 @@ func _ready() -> void:
 	bell.volume_db = -7.0
 	add_child(voice)
 	# 占用右上方计时和冲刺栏下方的提示位。
-	position = Vector2(898,146)
-	size = Vector2(374,72)
-	badge = UI.emblem(self,Rect2(10,14,40,40))
+	position = Vector2(907,145)
+	size = Vector2(364,94)
+	WorkshopPrint.backing(self, "res://assets/ui/relic/location.png")
+	badge = UI.image(self, "icon_broadcast", Rect2(20,27,40,40))
+	badge.name = "Loudspeaker"
+	badge.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	badge.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 
-	var panel := StyleBoxFlat.new()
-	panel.bg_color = Color("101b1af7")
-	panel.border_color = Color("c8a36b")
-	panel.set_border_width_all(1)
-	panel.border_width_left = 3
-	panel.set_corner_radius_all(5)
-	panel.content_margin_left = 55.0
-	panel.content_margin_right = 8.0
+	panel.content_margin_right = 28.0
 	add_theme_stylebox_override("normal",panel)
 	horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -134,7 +133,7 @@ func switch_acceptance(locked: bool) -> void:
 func announce(line: String) -> void:
 	if not voice.playing and not manager.order_manager.pending_arrival_cue and manager.order_manager.arrival_cooldown <= 0:
 		bell.chime(420.0 if last_phase == 3 else 680.0, 0.26)
-	caption("山羊评委  /  广播\n" + line, "f8e8ff", FINAL_CAPTION_SECONDS if last_phase == 3 else 4.0)
+	caption("山羊评委广播\n" + line, "fff0cd", FINAL_CAPTION_SECONDS if last_phase == 3 else 4.0)
 
 
 func first_delivery() -> void:
@@ -171,7 +170,7 @@ func play_pending_voice() -> void:
 	if id in ["worry", "breath", "relief"]:
 		caption("林默\n" + VOICE_LINES[id], "fae298", duration, 17)
 	else:
-		caption("山羊评委  /  广播\n" + VOICE_LINES[id], "f8e8ff", duration, 16)
+		caption("山羊评委广播\n" + VOICE_LINES[id], "fff0cd", duration, 16)
 
 
 # 保留订单提示音的优先权。没有对应录音的提示沿用机台与门禁声源。
@@ -212,6 +211,11 @@ func first_rest() -> void:
 func caption(message: String, colour: String, duration: float, font_size := 19) -> void:
 	if fade: fade.kill()
 	badge.visible = message.begins_with("山羊评委")
+	panel.content_margin_left = 68.0 if badge.visible else panel.content_margin_right
+	horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if badge.visible else HORIZONTAL_ALIGNMENT_CENTER
+	# 固定标题和一至两行正文的版心，长广播保留完整末行。
+	if message.length() > 25:
+		font_size = mini(16, font_size)
 	text = message
 	add_theme_font_size_override("font_size", font_size)
 	add_theme_color_override("font_color",Color(colour))

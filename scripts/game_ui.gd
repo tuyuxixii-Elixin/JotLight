@@ -66,6 +66,13 @@ static func skin(b: Button, kind := "button"):
 	b.add_theme_stylebox_override("focus",StyleBoxEmpty.new())
 
 
+# Shiver 的数字比行框中心低约十分之一字高。数字框以可见笔画居中，
+# 不改变中文、按钮或正文的基线。
+static func number(label: Label, bounds: Rect2, px: int) -> void:
+	bounds.position.y -= roundf(px * 0.10)
+	ink(label, bounds, px, DOT_MATRIX_FONT)
+
+
 static func ink(l: Label,rect: Rect2,px: int,font: Font = null):
 	l.clip_text = true
 	l.position = rect.position

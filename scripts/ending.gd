@@ -10,6 +10,10 @@ const Cue = preload("res://scripts/cue.gd")
 const GoatVoice = preload("res://scripts/goat_voice.gd")
 const Story = preload("res://scripts/ending_story.gd")
 const EndingDialogue = preload("res://scripts/ending_dialogue.gd")
+const Echo = preload("res://scripts/ending_echo.gd")
+const Bucket = preload("res://scripts/ending_bucket.gd")
+const Bulletin = preload("res://scripts/farm_bulletin.gd")
+const Report = preload("res://scripts/ending_report.gd")
 const ActorStates = preload("res://scripts/actor_states.gd")
 const Audio = preload("res://scripts/game_audio.gd")
 const GOLD := "efd095"
@@ -18,23 +22,23 @@ const INK := "342e28"
 const RUST := "923f2c"
 const REVIEW_HUM := preload("res://assets/prologue/hum.ogg")
 const WATCH_TICK := preload("res://assets/prologue/watch.ogg")
-const STORY_NEXT_BOUNDS := Rect2(1007, 20, 183, 44)
 const BELL := Vector2(222, 439)
 const SENSOR := Vector2(970, 334)
 const ARCHIVE_BROADCAST := "卓越培养名录，归档完成。请勿触碰展品。"
 const UV_MESSAGE := "编号059：已锁定复检队列。\n公示定级固定为59.00；\n阶段生产记录不参与\n最终定级。"
-const UV_BOUNDS := Rect2(826, 308, 247, 112)
-const LAMP_BOUNDS := Rect2(1105, 254, 148, 92)
-const LAMP_BUTTON := Rect2(1098, 360, 162, 46)
-const LAMP_GRIP := Vector2(18, -43)
+const UV_BOUNDS := Rect2(594, 308, 247, 112)
+const LAMP_BOUNDS := Rect2(873, 254, 148, 92)
+const LAMP_BUTTON := Rect2(866, 360, 162, 46)
 const REVIEW_SLIP := Rect2(505, 188, 107, 314) # 对齐复检室墙上的挂钩。
+const SCORE_HEADER := preload("res://assets/ui/relic/green.png")
+const SCORE_TICKET := preload("res://assets/ui/relic/tag.png")
 const SAVE_LABELS := {
 	"final": "最终定级", "papers": "核对评分单", "revealed": "评分单密信",
 	"bell": "阿泽的铃铛", "recall": "复检广播", "gate": "终审门禁",
-	"pass": "终审通道", "echo": "通道回声", "black": "通道回声",
+	"pass": "终审门禁", "echo": "进入展厅", "black": "进入展厅",
 	"end": "第一章 完", "failure": "考核失败", "archive": "标本档案",
 	"gallery": "优畜展厅", "gallery_clue": "展厅调查",
-	"review_bucket": "复检室 · 木桶",
+	"review_bucket": "复检室 · 木桶", "review_etching": "复检室 · 桶底刻痕",
 	"review_intro": "复检室 · 桶底的声音", "review_prompt": "复检室 · 复检指令",
 	"review": "复检室", "review_answer": "复检室 · 问答",
 	"review_choice": "复检室 · 最后的选择", "review_confirm": "复检确认",
@@ -50,10 +54,11 @@ var art
 var page: Control
 var dial: Label
 var dial_title: Label
-var gate_title: Label
+var bell_button: Button
+var door_button: Button
 var handheld: TextureRect
-var lamp_beam: Control
-var lamp_rail: Panel
+var lamp_beam: LampBeam
+var lamp_rail: NinePatchRect
 var lamp_hint: Label
 var lamp_start := Vector2.ZERO
 var lamp_moved := false
@@ -72,8 +77,9 @@ var strip
 var next_button: Button
 var retry_button: Button
 var title_button: Button
-var dragging := false
-var grab_offset := Vector2.ZERO
+var paused_story := false
+var line_dismissed := false
+var line_action: Callable
 var switching := false
 var gallery_read: Array[String] = []
 var gallery_clue := ""
@@ -98,12 +104,27 @@ var ambience_source: AudioStreamOggVorbis
 
 
 class LampBeam extends Control:
+	const LENS := LAMP_BOUNDS.position + Vector2(31, 47)
+	var spot := LENS
+
+	func aim_at(point: Vector2) -> void:
+		spot = point
+		show()
+		queue_redraw()
+
 	func _draw() -> void:
-		# 光斑跟随鼠标，灯筒位于光斑右侧，不用断在半空的手部贴图。
+		# 灯筒留在灯座，只有光束扫过纸面，避免挡住显出的字和开关。
+		var side := LENS.direction_to(spot).orthogonal()
+		if spot.distance_to(LENS) > 20:
+			var cone := PackedVector2Array([LENS + 14 * side, spot + Strip.RADIUS * side,
+					spot - Strip.RADIUS * side, LENS - 14 * side])
+			var start := Color("dcc2ff68")
+			var end := Color("b68aff18")
+			draw_polygon(cone, PackedColorArray([start, end, end, start]))
 		for ring in range(16, 0, -1):
-			draw_circle(-LAMP_GRIP, Strip.RADIUS * ring / 16.0, Color("ac82ff0b"), true, -1, true)
-		Props.paint(self, "uvlamp", Rect2(0, 0, 155, 97))
-		draw_set_transform(Vector2(33, 49), 0.04, Vector2(0.66, 1))
+			draw_circle(spot, Strip.RADIUS * ring / 16.0, Color("ac82ff09"), true, -1, true)
+		draw_circle(spot, Strip.RADIUS, Color("ecdfff9b"), false, 1.5, true)
+		draw_set_transform(LENS, 0.04, Vector2(0.66, 1))
 		draw_circle(Vector2.ZERO, 31, Color("a487f287"), true, -1, true)
 		draw_circle(Vector2.ZERO, 26, Color("eddef9ae"), false, 2, true)
 		draw_set_transform(Vector2.ZERO)
@@ -141,6 +162,7 @@ func _ready():
 func menu_snapshot() -> Dictionary:
 	var data := {
 		"stage": stage, "label": SAVE_LABELS.get(stage, "标题画面"),
+		"paused_story": paused_story, "line_dismissed": line_dismissed,
 		"elapsed": elapsed, "art_time": art.time,
 		"delivered": delivered, "failed": failed, "rhythm": rhythm_mode,
 		"voice": voice.playback_snapshot(),
@@ -198,6 +220,7 @@ func restore_menu_snapshot(data: Dictionary) -> void:
 			else:
 				show_gallery(false)
 		"review_bucket": show_review_bucket()
+		"review_etching": show_review_etching()
 		"review_intro": show_review_intro()
 		"review": show_review()
 		"review_answer":
@@ -214,14 +237,18 @@ func restore_menu_snapshot(data: Dictionary) -> void:
 		_: show_title()
 	elapsed = maxf(0.0, float(data.get("elapsed", 0.0)))
 	art.time = maxf(0.0, float(data.get("art_time", 0.0)))
-	if data.get("voice") is Dictionary:
+	if data.get("voice") is Dictionary and stage not in ["pass", "echo"]:
 		voice.restore_playback(data.voice)
 		refresh_gallery_dialogue()
-	if stage in ["gallery", "gallery_clue", "review_bucket", "review_intro", "review", "review_answer", "review_prompt"] and (
+	if stage in ["gallery", "gallery_clue", "review_bucket", "review_etching", "review_intro", "review", "review_answer", "review_prompt"] and (
 			"cabinet" in gallery_read or (stage == "gallery_clue" and gallery_clue == "cabinet")):
 		state.soundtrack.start("review", true, 0.4)
 	# 立即定位动画、字幕和门缝，不额外推进时钟或重播转场音效。
 	_process(0.0)
+	if data.get("line_dismissed", false) and stage in ["papers", "gate", "gallery", "review_choice"]:
+		dismiss_line()
+	elif data.get("paused_story", false) and story_dialogue and story_dialogue.visible:
+		set_story_paused(true)
 	restoring_audio = false
 
 
@@ -248,11 +275,6 @@ func restore_story_progress(data: Dictionary) -> void:
 func _notification(what: int) -> void:
 	if what != NOTIFICATION_PAUSED:
 		return
-	# Esc 可能在拖铃铛或扫纸角的途中按下，菜单会接到后续的鼠标抬起事件。
-	if dragging:
-		dragging = false
-		art.bell = BELL
-		mouse_default_cursor_shape = CURSOR_ARROW
 	if stage == "papers":
 		put_lamp_down()
 
@@ -262,16 +284,21 @@ func center_stage():
 
 
 func set_stage(key: String):
-	if key not in ["title", "gallery", "gallery_clue", "review_bucket", "review_intro", "review", "review_answer", "review_prompt", "review_choice"]:
+	if paused_story:
+		set_story_paused(false)
+	if key not in ["title", "gallery", "gallery_clue", "review_bucket", "review_etching", "review_intro", "review", "review_answer", "review_prompt", "review_choice"]:
 		state.soundtrack.stop()
 	voice.stop()
-	if key in ["gallery", "gallery_clue", "review_bucket", "review_intro", "review", "review_answer", "review_prompt", "review_choice", "review_confirm", "archive_notice"]:
+	if key in ["gallery", "gallery_clue", "review_bucket", "review_etching", "review_intro", "review", "review_answer", "review_prompt", "review_choice", "review_confirm", "archive_notice"]:
 		play_late_ambience(REVIEW_HUM)
 	elif key not in ["refusal", "archive"]:
 		late_ambience.stop()
 	stage = key
 	elapsed = 0.0
-	dragging = false
+	line_dismissed = false
+	line_action = Callable()
+	bell_button = null
+	door_button = null
 	mouse_default_cursor_shape = CURSOR_ARROW
 	dial = null
 	dialogue = null
@@ -291,9 +318,18 @@ func set_stage(key: String):
 	art.mouse_filter = MOUSE_FILTER_IGNORE
 	art.mode = key
 	art.reduce_flashes = state.reduce_flashes
-	art.sensor = SENSOR
 	art.bell_home = BELL
 	page.add_child(art)
+	if key in ["gallery", "gallery_clue"] or (key == "refusal" and refusal_step == 2):
+		location_plate("优畜展厅")
+	elif key.begins_with("review"):
+		location_plate("复检室")
+
+
+func location_plate(title: String) -> void:
+	var plate := Bulletin.location_plate(title)
+	plate.position = Vector2(18, 14)
+	page.add_child(plate)
 
 
 func play_late_ambience(sound: AudioStreamOggVorbis) -> void:
@@ -348,24 +384,10 @@ func show_title(preview := false):
 	if not state.records.loading or scene_file_path == "res://scenes/title.tscn":
 		state.soundtrack.start("memory", true, 1.0)
 	restore_story_progress({})
-	var lead := TextureRect.new()
-	lead.name = "Linmo"
-	lead.texture = preload("res://assets/cast/linmo.png")
-	var matte := ShaderMaterial.new()
-	matte.shader = EndingDialogue.CUTOUT
-	matte.set_shader_parameter("trim_haze",true)
-	lead.material = matte
-	lead.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	lead.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	lead.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	lead.position = Vector2(743,46)
-	lead.size = Vector2(428,642)
-	lead.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	page.add_child(lead)
-	# 标题、开始按钮和操作提示共用左侧封面的中轴，右侧留给林默。
-	UI.image(page,"title",Rect2(42,149,762,264))
-	button("开始游戏",Rect2(282,449,282,66),start_over,true).grab_focus()
-	label("F11 / Alt + Enter 切换全屏",Rect2(223,529,400,34),17,"e4c998")
+	var menu := preload("res://scripts/main_menu.gd").new()
+	menu.name = "MainMenu"
+	menu.preview = preview
+	page.add_child(menu)
 	if preview:
 		label("编辑器试玩",Rect2(283,566,280,38),16,"94b2ae")
 		button("终审门禁",Rect2(158,610,166,48),show_final_rating)
@@ -375,18 +397,32 @@ func show_title(preview := false):
 
 func summary(x: int,y: int,width: int):
 	var line := "成功交付 %d 单    /    超时 %d 单    /    皮质醇 %d" % [delivered, failed, state.cortisol]
-	label(line, Rect2(x,y,width,32),18,"b2c6bd")
+	label(line, Rect2(x,y,width,32),18, INK if stage == "final" else "b2c6bd")
 	if state.tile_clue:
-		label("已找到砖下纸条",Rect2(x,y+33,width,26),16,GOLD)
+		label("已找到砖下纸条",Rect2(x,y+43,width,26),16,GOLD)
+
+
+func score_stamp(sheet: Texture2D, center_y: float, width: float) -> void:
+	var stamp := TextureRect.new()
+	stamp.texture = sheet
+	stamp.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	stamp.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	stamp.mouse_filter = MOUSE_FILTER_IGNORE
+	stamp.size = Vector2(width, width / sheet.get_size().aspect())
+	stamp.position = Vector2(640, center_y) - stamp.size * 0.5
+	page.add_child(stamp)
 
 
 func show_final_rating():
 	set_stage("final")
-	label("丰 饶 牧 场      /      本 日 定 级      ·      0 5 9", Rect2(92, 66, 680, 48), 21, GOLD)
-	dial_title = label("累计预估定级", Rect2(92, 125, 680, 46), 29, "c4e3ce")
-	dial = label("%.2f" % float(state.estimated_score), Rect2(232, 230, 400, 145), 76, "ace3b5")
+	score_stamp(SCORE_HEADER, 81, 435)
+	score_stamp(SCORE_TICKET, 461, 500)
+	label("丰饶牧场　·　本日定级　059", Rect2(300, 57, 680, 48), 21, GOLD)
+	dial_title = label("累计预估定级", Rect2(300, 125, 680, 46), 29, "c4e3ce")
+	# 表盘内窗中心为 (640, 300)，数字笔画中心比行框中心低约 4 像素。
+	dial = label("%.2f" % float(state.estimated_score), Rect2(440, 224, 400, 145), 76, "ace3b5")
 	dial.add_theme_font_override("font", UI.DOT_MATRIX_FONT)
-	summary(92, 445, 680)
+	summary(300, 445, 680)
 
 
 func publish_rating() -> void:
@@ -413,7 +449,7 @@ func add_receipt() -> void:
 		part.texture = frame
 		part.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		part.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		part.position = Vector2(814, section[2])
+		part.position = Vector2(582, section[2])
 		part.size = Vector2(271, section[3])
 		part.mouse_filter = MOUSE_FILTER_IGNORE
 		page.add_child(part)
@@ -423,10 +459,10 @@ func show_papers():
 	set_stage("papers")
 	if not restoring_audio:
 		Audio.effect(self, "01_paper_flip")
-	Props.put(page, "note_book_front", Rect2(478, 39, 326, 452))
+	Props.put(page, "note_book_front", Rect2(246, 39, 326, 452))
 	add_receipt()
-	label("阿泽的手抄记录", Rect2(478, 505, 326, 30), 20, GOLD)
-	label("今天的评分单", Rect2(814, 505, 271, 30), 20, GOLD)
+	label("阿泽的手抄记录", Rect2(246, 505, 326, 30), 20, GOLD)
+	label("今天的评分单", Rect2(582, 505, 271, 30), 20, GOLD)
 	paper_step = 0
 	if state.estimated_score > state.FINAL_SCORE:
 		show_story_line("林默", "怎么会……刚才明明不是这个分数。", "linmo_15")
@@ -444,10 +480,10 @@ func show_papers():
 	strip.hide()
 	strip.mouse_filter = MOUSE_FILTER_IGNORE
 	page.add_child(strip)
-	lamp_rail = late_panel(Rect2(1090, 203, 178, 217))
+	lamp_rail = late_panel(Rect2(858, 203, 178, 217))
 	lamp = button("紫光灯 · 关", LAMP_BUTTON, toggle_lamp)
 	lamp.tooltip_text = "开关紫光灯（L）"
-	lamp_hint = label("拖到评分单", Rect2(1095, 211, 168, 39), 18, "dfc8fb")
+	lamp_hint = label("照出评分单隐墨", Rect2(863, 211, 168, 39), 18, "dfc8fb")
 	handheld = Props.put(page, "uvlamp", LAMP_BOUNDS)
 	lamp_beam = LampBeam.new()
 	lamp_beam.mouse_filter = MOUSE_FILTER_IGNORE
@@ -476,7 +512,7 @@ func toggle_lamp() -> void:
 
 func update_lamp_progress(_coverage: int) -> void:
 	if not lamp_on:
-		lamp_hint.text = "拖到评分单"
+		lamp_hint.text = "照出评分单隐墨"
 	elif strip.marks.is_empty():
 		lamp_hint.text = "按住扫过隐墨"
 	else:
@@ -498,7 +534,7 @@ func put_lamp_down() -> void:
 	mouse_default_cursor_shape = CURSOR_ARROW
 
 
-# 灯可以从架上直接拖过纸面，也可以先点亮、再按住纸面扫。手柄在光斑右侧。
+# 灯可从架上直接拖向纸面，也可先点亮，再按住纸面扫。
 func move_lamp(event: InputEventMouse, point: Vector2) -> void:
 	var over_lamp := LAMP_BOUNDS.has_point(point)
 	var over_paper: bool = strip.visible and UV_BOUNDS.grow(20).has_point(point)
@@ -512,9 +548,7 @@ func move_lamp(event: InputEventMouse, point: Vector2) -> void:
 			strip.held = true
 			strip.cursor = point - strip.position
 			if over_paper:
-				handheld.hide()
-				lamp_beam.position = point + LAMP_GRIP
-				lamp_beam.show()
+				lamp_beam.aim_at(point)
 				strip.sweep(strip.cursor, strip.cursor)
 		elif not event.pressed and strip.held:
 			if over_lamp and lamp_was_on and not lamp_moved and LAMP_BOUNDS.has_point(lamp_start):
@@ -532,9 +566,7 @@ func move_lamp(event: InputEventMouse, point: Vector2) -> void:
 			return
 		lamp_moved = lamp_moved or lamp_start.distance_to(point) > 4
 		if lamp_moved:
-			handheld.hide()
-			lamp_beam.position = point + LAMP_GRIP
-			lamp_beam.show()
+			lamp_beam.aim_at(point)
 			var start: Vector2 = strip.cursor
 			strip.cursor = point - strip.position
 			strip.sweep(start, strip.cursor)
@@ -553,9 +585,7 @@ func reveal() -> void:
 	if not restoring_audio:
 		Audio.effect(self, "04_uv_off", -14.0)
 	show_story_line("林默", "原来不管我做多少，它都只会给我59。它根本没想让我过60。", "linmo_18")
-	story_continue(show_bell, "收起评分单")
-	next_button.position = LAMP_BUTTON.position
-	next_button.size = LAMP_BUTTON.size
+	story_continue(show_bell)
 
 
 func show_bell(play_sound := true):
@@ -587,71 +617,70 @@ func show_gate():
 	set_stage("gate")
 	art.bell = BELL
 	art.armed = true
-	gate_title = label("点击铃铛，或拖至感应口", Rect2(325, 18, 630, 56), 25, GOLD)
-	show_story_line("林默", "我没有往复检室去。")
-	# 门禁提示与袖口均在画面左侧，人物稍向门中央靠，避免遮挡铃铛和感应口。
-	story_dialogue.get_node("Portrait").position.x += 230.0
+	bell_button = story_hotspot(Rect2(BELL - Vector2(74, 74), Vector2(148, 148)), unlock, "轻触铃铛")
+	show_story_line("林默", "我没往复检室走。阿泽的铃铛，能打开这扇门吗？")
 
 
 func _input(event: InputEvent):
-	if stage not in ["papers", "gate"] or not event is InputEventMouse:
+	if stage in ["", "title"] or state.menu_blocks_input(event):
 		return
-	if state.menu_blocks_input(event):
-		return
-	var point: Vector2 = page.get_global_transform_with_canvas().affine_inverse() * event.position
-	if stage == "papers":
+	if story_dialogue and story_dialogue.visible:
+		if event is InputEventKey and event.pressed and not event.echo:
+			match event.keycode:
+				KEY_P: toggle_pause()
+				KEY_SPACE: advance_story()
+				_: return
+			get_viewport().set_input_as_handled()
+			return
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+			skip_story()
+			get_viewport().set_input_as_handled()
+			return
+	if stage == "papers" and not paused_story and event is InputEventMouse:
+		var point: Vector2 = page.get_global_transform_with_canvas().affine_inverse() * event.position
 		move_lamp(event, point)
-		return
-	var near: bool = point.distance_to(SENSOR) <= 79
-	if event is InputEventMouseMotion:
-		if dragging:
-			art.bell = point + grab_offset
-		mouse_default_cursor_shape = CURSOR_POINTING_HAND if near or dragging or point.distance_to(art.bell) <= 73 else CURSOR_ARROW
-	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		if event.pressed:
-			if near:
-				unlock()
-			elif point.distance_to(art.bell) <= 73:
-				dragging = true
-				grab_offset = art.bell - point
-		elif dragging:
-			dragging = false
-			var clicked_bell: bool = (point + grab_offset).distance_to(BELL) < 10
-			if clicked_bell or near or art.bell.distance_to(SENSOR) <= 79:
-				unlock()
-			else:
-				art.bell = BELL
-	get_viewport().set_input_as_handled()
 
 
 func unlock(play_sound := true):
+	if stage != "gate":
+		return
+	dismiss_line()
 	stage = "pass"
-	dragging = false
+	bell_button.disabled = true
+	# 把展柜、铭牌和阿泽一起投到门洞里，镜头穿过门时保持同一构图。
+	var view := SubViewport.new()
+	view.name = "BeyondGate"
+	view.size = Vector2i(page.size)
+	view.disable_3d = true
+	view.render_target_update_mode = SubViewport.UPDATE_ONCE
+	art.add_child(view)
+	var beyond := Art.new()
+	beyond.size = page.size
+	beyond.mode = "gallery"
+	view.add_child(beyond)
+	display_aze(beyond)
+	place_dossier(beyond)
+	art.beyond_gate = view.get_texture()
 	mouse_default_cursor_shape = CURSOR_ARROW
 	elapsed = 0
 	art.bell = BELL
 	art.unlocked = true
 	art.queue_redraw()
-	gate_title.text = "S-001  ·  特邀终审  ·  准入"
-	gate_title.add_theme_color_override("font_color", Color("bcf4b7"))
 	if play_sound:
 		Audio.effect(self, "12_bell", -12.0)
 		Audio.effect(self, "12_access")
 		Audio.effect(self, "12_gate", -13.0)
-	caption.text = ""
-	story_dialogue.hide()
 
 
-func show_echo(play_sound := true):
+# 旧存档仍识别 echo。门扇转动和推镜连续进行，不插入额外对白。
+func show_echo(_play_sound := true):
 	stage = "echo"
-	elapsed = 0
-	cue.volume_db = -8.0
-	if play_sound:
-		Audio.effect(self, "12_bell", -14.0)
-	show_story_line("林默", "通道深处，传来一声一模一样的铃声。")
+	elapsed = 0.0
 
 
 func _process(delta: float):
+	if paused_story:
+		return
 	elapsed += delta
 	match stage:
 		"final":
@@ -661,8 +690,7 @@ func _process(delta: float):
 				show_papers()
 		"papers":
 			if paper_step == 0 and elapsed >= first_paper_hold():
-				paper_step = 1
-				show_story_line("林默", "连小数点后面两位都没动过？", "linmo_17")
+				second_paper_line()
 		"bell":
 			if elapsed >= 1.9:
 				show_recall()
@@ -671,29 +699,13 @@ func _process(delta: float):
 				show_story_line("林默", "……阿泽。", "linmo_19")
 			if elapsed >= recall_hold():
 				show_gate()
-		"gate":
-			if elapsed >= 3.0:
-				caption.text = ""
-				story_dialogue.hide()
-			if elapsed >= 8.0 and not dragging:
-				var pulse := fmod(elapsed - 8,3.0)
-				art.bell = BELL + Vector2(5*sin(pulse*33)*maxf(0,1-pulse),0)
 		"pass":
-			art.opening = smoothstep(1.0,3.2,elapsed)
-			if elapsed >= 4.0:
+			art.opening = smoothstep(0.11, 1.15, elapsed)
+			if elapsed >= 1.15:
 				show_echo()
 		"echo":
-			if elapsed >= 2.6 and caption.text != "阿泽？":
-				show_story_line("林默", "阿泽？", "linmo_20")
-			# 镜头进门时脚步逐渐靠近；读档沿用 elapsed，不重播走过的步子。
-			var footfall := floori((elapsed - 2.8) / 0.61)
-			if footfall >= 0 and footfall < 4 and elapsed - delta < 2.8 + footfall * 0.61:
-				Audio.effect(art, "06_step_%d" % (1 + footfall % 3), -20.0 + footfall)
-			art.entry_progress = smoothstep(2.6, 5.1, elapsed)
-			gate_title.modulate.a = 1.0 - art.entry_progress
-			story_dialogue.modulate.a = 1.0 - smoothstep(4.3, 5.1, elapsed)
-			if elapsed >= 5.1:
-				cue.volume_db = 0
+			art.entry_progress = smoothstep(0.0, 1.15, elapsed)
+			if elapsed >= 1.15:
 				show_gallery()
 		"black":
 			if elapsed >= 1.0:
@@ -759,14 +771,6 @@ func retry_exam():
 	get_tree().change_scene_to_file("res://scenes/workroom.tscn")
 
 
-func start_over():
-	if switching:
-		return
-	switching = true
-	state.records.reviewing = false
-	state.reset_run()
-	get_tree().change_scene_to_file("res://scenes/prologue.tscn")
-
 func preview_story() -> void:
 	state.soundtrack.stop()
 	state.begin_exam(false, true, true)
@@ -774,43 +778,128 @@ func preview_story() -> void:
 	show_gallery()
 
 
-func late_panel(bounds: Rect2) -> Panel:
-	var panel := Panel.new()
-	var skin := StyleBoxFlat.new()
-	skin.bg_color = Color("101b1dec")
-	skin.border_color = Color("ac8955")
-	skin.set_border_width_all(2)
-	skin.set_corner_radius_all(9)
-	panel.add_theme_stylebox_override("panel", skin)
+func late_panel(bounds: Rect2) -> NinePatchRect:
+	# 同一块漆板按四角切片保留铜铆钉，扩展中央木纹。
+	var panel := NinePatchRect.new()
+	panel.texture = Bulletin.LOCATION
+	panel.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	panel.patch_margin_left = 110
+	panel.patch_margin_right = 110
+	panel.patch_margin_top = 104
+	panel.patch_margin_bottom = 104
 	panel.position = bounds.position
-	panel.size = bounds.size
+	panel.scale = Vector2.ONE * (0.23 if bounds.size.x < 200.0 else 0.35)
+	panel.size = bounds.size / panel.scale
 	panel.mouse_filter = MOUSE_FILTER_IGNORE
 	page.add_child(panel)
 	return panel
 
 
-func story_label(text: String, rect: Rect2, font_size: int, color := PAPER) -> Label:
-	var body := label(text, rect, font_size, color, HORIZONTAL_ALIGNMENT_LEFT)
-	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	return body
-
-
-func show_story_line(speaker: String, words: String, clip := "") -> void:
+func show_story_line(speaker: String, words: String, clip := "", show_actor := false) -> void:
 	if story_dialogue:
 		page.remove_child(story_dialogue)
 		story_dialogue.queue_free()
-	story_dialogue = EndingDialogue.new(speaker, words)
+	line_dismissed = false
+	story_dialogue = EndingDialogue.new(speaker, words, show_actor)
+	story_dialogue.process_mode = Node.PROCESS_MODE_PAUSABLE
 	page.add_child(story_dialogue)
-	page.move_child(story_dialogue, 1)
-	dialogue = story_dialogue.get_node("Line")
+	dialogue = story_dialogue.box
 	caption = dialogue.words
+	if show_actor and speaker == "阿泽的旧声":
+		Echo.new().attach(story_dialogue.portrait, art, state.reduce_flashes)
 	if not restoring_audio and not clip.is_empty():
 		voice.speak(clip)
+	match stage:
+		"final": story_continue(show_papers)
+		"papers": story_continue(second_paper_line if paper_step == 0 else dismiss_line)
+		"bell": story_continue(show_recall)
+		"recall": story_continue(recall_response if speaker == "山羊广播" else show_gate)
+		"gate", "review_choice": story_continue(dismiss_line)
+		"gallery": story_continue(gallery_response if words == ARCHIVE_BROADCAST else dismiss_line)
 
 
-func story_continue(action: Callable, text := "继续") -> void:
-	next_button = button(text, STORY_NEXT_BOUNDS, action, true)
-	next_button.grab_focus()
+func second_paper_line() -> void:
+	paper_step = 1
+	elapsed = maxf(elapsed, first_paper_hold())
+	show_story_line("林默", "连小数点后面两位都没动过？", "linmo_17")
+
+
+func recall_response() -> void:
+	elapsed = recall_broadcast_hold()
+	show_story_line("林默", "……阿泽。", "linmo_19")
+
+
+func gallery_response() -> void:
+	voice.stop()
+	refresh_gallery_dialogue()
+
+
+func story_continue(action: Callable) -> void:
+	line_action = action
+	var skip := skip_story if has_more_lines() else Callable()
+	story_dialogue.bind_controls(advance_story, skip, toggle_pause, paused_story)
+	next_button = dialogue.next_button
+
+
+# 只在本段还有后文时启用跳过。单句线索、答复末句、确认页保留原位灰键。
+func has_more_lines() -> bool:
+	match stage:
+		"papers": return paper_step == 0
+		"revealed", "bell", "review_etching": return true
+		"recall": return story_dialogue.speaker_name == "山羊广播"
+		"gallery": return story_dialogue.words == ARCHIVE_BROADCAST
+		"review_intro": return review_intro_step + 1 < Story.REVIEW_OPENING.size()
+		"review_answer": return answer_step == 0
+		"refusal": return refusal_step < 2 or not refusal_reply
+	return false
+
+
+func toggle_pause() -> void:
+	set_story_paused(not paused_story)
+
+
+func set_story_paused(value: bool) -> void:
+	paused_story = value
+	if value and stage == "papers":
+		put_lamp_down()
+	page.process_mode = Node.PROCESS_MODE_DISABLED if value else Node.PROCESS_MODE_INHERIT
+	story_dialogue.portrait.process_mode = Node.PROCESS_MODE_DISABLED if value else Node.PROCESS_MODE_INHERIT
+	dialogue.set_paused(value)
+	state.soundtrack.dialogue_paused = value
+	for player: AudioStreamPlayer in find_children("*", "AudioStreamPlayer", true, false):
+		player.stream_paused = value or get_tree().paused
+
+
+func dismiss_line() -> void:
+	voice.stop()
+	line_dismissed = true
+	if story_dialogue:
+		story_dialogue.hide()
+	if stage == "papers":
+		paper_step = 1
+
+
+func advance_story() -> void:
+	if paused_story:
+		set_story_paused(false)
+	if line_action.is_valid():
+		line_action.call()
+
+
+func skip_story() -> void:
+	if not has_more_lines():
+		return
+	if paused_story:
+		set_story_paused(false)
+	# 只跳剧情，保留所有调查、提问和选择。仅已点开的线索或问题记为已读。
+	match stage:
+		"papers", "gallery": dismiss_line()
+		"revealed", "bell", "recall": show_gate()
+		"review_etching", "review_intro": show_review()
+		"review_answer":
+			answer_step = 1
+			advance_answer()
+		"refusal": show_rescued()
 
 
 func story_hotspot(bounds: Rect2, action: Callable, tip: String) -> Button:
@@ -827,61 +916,66 @@ func story_hotspot(bounds: Rect2, action: Callable, tip: String) -> Button:
 	return area
 
 
-func display_aze(released := false) -> void:
-	# 柜中与苏醒后的造型独立。脚始终落在柜底，封存时没有呼吸动作。
+func cabinet_number(room: Control) -> void:
+	var plate := label("No.031", Rect2(1001, 522, 98, 38), 19, INK, HORIZONTAL_ALIGNMENT_CENTER, room)
+	plate.pivot_offset = plate.size * 0.5
+	plate.rotation_degrees = 3.8
+
+
+func display_aze(room: Control = art) -> void:
+	# 封存的阿泽是场景物件，与对话立绘分开。获救后柜中只留下铭牌。
+	cabinet_number(room)
 	var portrait := TextureRect.new()
 	portrait.name = "AzeCabinet"
 	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	portrait.texture = ActorStates.living("阿泽") if released else ActorStates.specimen("阿泽")
+	portrait.texture = ActorStates.specimen("阿泽")
 	portrait.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	var height := 295.0
+	var height := 278.0
 	portrait.size = Vector2(height * portrait.texture.get_size().aspect(), height)
-	portrait.position = Vector2(1064 - portrait.size.x * 0.5, 475 - height)
+	portrait.position = Art.CABINET_FOOT - Vector2(portrait.size.x * 0.5, height)
 	portrait.mouse_filter = MOUSE_FILTER_IGNORE
-	art.add_child(portrait)
-	if released:
-		portrait.pivot_offset = Vector2(portrait.size.x * 0.5, height)
-		var breathing := portrait.create_tween().set_loops()
-		breathing.tween_property(portrait, "scale:y", 1.018, 1.3).set_trans(Tween.TRANS_SINE)
-		breathing.tween_property(portrait, "scale:y", 1.0, 1.6).set_trans(Tween.TRANS_SINE)
-		return
+	room.add_child(portrait)
 	portrait.modulate = Color("cbdfe1")
-	var pane := block(Rect2(959, 171, 224, 299), "b2e5f61a", art)
+	# 柜体画稿里已经有反光，只让人物隔着玻璃，避免再盖一层方形雾片。
+	var pane := block(Art.PANE, "b2e5f600", room)
 	if stage == "gallery_clue" and not restoring_audio and not state.reduce_flashes:
 		var glint := pane.create_tween()
-		glint.tween_property(pane, "color:a", 0.24, 0.23)
-		glint.tween_property(pane, "color:a", 0.1, 0.7)
+		glint.tween_property(pane, "color:a", 0.08, 0.23)
+		glint.tween_property(pane, "color:a", 0.0, 0.7)
+
+
+func place_dossier(room: Control) -> Rect2:
+	var dossier := UI.image(room, "result_clipboard", Rect2(843, 353, 107, 149))
+	label("同棚担保\n档案卡", Rect2(854, 396, 85, 67), 16, INK, HORIZONTAL_ALIGNMENT_CENTER, room)
+	return dossier.get_rect()
 
 
 func show_gallery(play_broadcast := true) -> void:
 	set_stage("gallery")
 	display_aze()
-	label("No.031", Rect2(992, 518, 107, 39), 19, INK, HORIZONTAL_ALIGNMENT_CENTER, art)
-	late_panel(Rect2(60, 45, 265, 66))
-	story_label("优畜展厅", Rect2(86, 51, 218, 51), 30, GOLD)
-	no031_button = button("No.031 玻璃柜", Rect2(481, 20, 230, 44), inspect_gallery.bind("cabinet"))
-	guarantee_button = button("同棚担保档案", Rect2(731, 20, 230, 44), inspect_gallery.bind("guarantee"))
+	no031_button = story_hotspot(Art.PANE, inspect_gallery.bind("cabinet"), "查看 No.031 玻璃柜")
+	guarantee_button = story_hotspot(place_dossier(art), inspect_gallery.bind("guarantee"), "翻阅同棚担保档案")
+	door_button = story_hotspot(Rect2(696, 289, 65, 130), enter_review, "进入复检室")
 	no031_button.disabled = "cabinet" in gallery_read
 	guarantee_button.disabled = "guarantee" in gallery_read
-	next_button = button("进入复检室", STORY_NEXT_BOUNDS, enter_review, true)
-	next_button.disabled = gallery_read.size() < 2
-	if not no031_button.disabled:
-		story_hotspot(Rect2(927, 111, 311, 383), inspect_gallery.bind("cabinet"), "查看 No.031 玻璃柜")
-	if not guarantee_button.disabled:
-		var dossier := UI.image(art, "result_clipboard", Rect2(853, 399, 107, 149))
-		label("同棚担保\n档案卡", Rect2(864, 442, 85, 67), 16, INK, HORIZONTAL_ALIGNMENT_CENTER, art)
-		story_hotspot(dossier.get_rect(), inspect_gallery.bind("guarantee"), "翻阅同棚担保档案")
-	if not next_button.disabled:
-		story_hotspot(Rect2(671, 297, 90, 143), enter_review, "进入复检室")
+	door_button.disabled = gallery_read.size() < Story.GALLERY_CLUES.size()
+	for item: Button in [no031_button, guarantee_button, door_button]:
+		if item.disabled:
+			item.hide()
+		else:
+			art.markers.append(item.get_rect())
+			# 实物上方发亮的菱钉与实物共用同一处点击区域。
+			item.position.y -= 40.0
+			item.size.y += 40.0
+			if item == no031_button:
+				item.size.y += 80.0
 	if play_broadcast and gallery_read.is_empty():
 		voice.speak("archive_complete")
 	refresh_gallery_dialogue()
-	if not next_button.disabled:
-		next_button.grab_focus()
 
 
 func refresh_gallery_dialogue() -> void:
-	if stage != "gallery":
+	if stage != "gallery" or line_dismissed:
 		return
 	if gallery_read.size() == Story.GALLERY_CLUES.size():
 		show_story_line("山羊广播", Story.GALLERY_ALERT)
@@ -889,9 +983,6 @@ func refresh_gallery_dialogue() -> void:
 		show_story_line("山羊广播", ARCHIVE_BROADCAST)
 	elif gallery_read.is_empty():
 		show_story_line("林默", "……这就是暖棚？")
-	if story_dialogue and story_dialogue.speaker_name == "山羊广播":
-		# 广播时给右侧主柜留出视线。
-		story_dialogue.get_node("Portrait").position.x = 644.0
 
 
 func inspect_gallery(key: String) -> void:
@@ -910,11 +1001,9 @@ func show_gallery_clue(key: String) -> void:
 			Audio.effect(self, "12_bell", -20.0)
 	elif not restoring_audio:
 		Audio.effect(self, "01_paper_flip")
-	late_panel(Rect2(65, 30, 805, 102))
-	story_label(clue[0], Rect2(92, 37, 739, 43), 27, GOLD)
-	story_label(clue[1], Rect2(92, 82, 739, 38), 20)
+	page.add_child(Report.new(clue[0], clue[1]))
 	show_story_line("林默", clue[2])
-	story_continue(close_gallery_clue, "收起线索")
+	story_continue(close_gallery_clue)
 
 
 func close_gallery_clue() -> void:
@@ -936,12 +1025,18 @@ func enter_review() -> void:
 
 func show_review_bucket() -> void:
 	set_stage("review_bucket")
-	late_panel(Rect2(65, 37, 222, 66))
-	story_label("复检室", Rect2(91, 44, 175, 50), 30, GOLD)
-	label("确认复检", Rect2(1114, 387, 131, 36), 19, GOLD)
-	var barrel := story_hotspot(Rect2(0, 382, 237, 301), show_review_intro, "查看桶底的刻字")
-	barrel.name = "Bucket"
-	story_continue(show_review_intro, "查看木桶")
+	var barrel := Bucket.new(state.reduce_flashes)
+	barrel.pressed.connect(show_review_etching)
+	page.add_child(barrel)
+	if not restoring_audio:
+		Audio.effect(art, "12_bell", -22.0)
+
+
+func show_review_etching() -> void:
+	set_stage("review_etching")
+	page.add_child(Report.new("No.001—No.031", "已标准化", true))
+	show_story_line("林默", "桶底刻着一排编号……最后一个，是阿泽。")
+	story_continue(show_review_intro)
 
 
 func show_review_intro() -> void:
@@ -949,11 +1044,8 @@ func show_review_intro() -> void:
 	if review_intro_step == 0 and not restoring_audio:
 		var echo := Audio.effect(art, "11_breath", -18.0)
 		echo.pitch_scale = 0.8
-	late_panel(Rect2(65, 30, 537, 102))
-	story_label("复检室", Rect2(92, 37, 470, 43), 27, GOLD)
-	story_label("桶底　No.001—No.031 已标准化", Rect2(92, 82, 470, 38), 20)
 	var line: Array = Story.REVIEW_OPENING[review_intro_step]
-	show_story_line(line[0], line[1], ["aze_30", "", "review_intro"][review_intro_step])
+	show_story_line(line[0], line[1], ["aze_30", "", "review_intro"][review_intro_step], review_intro_step < 2)
 	story_continue(advance_review_intro)
 
 
@@ -967,8 +1059,6 @@ func advance_review_intro() -> void:
 
 func show_review() -> void:
 	set_stage("review")
-	late_panel(Rect2(65, 37, 222, 66))
-	story_label("复检室", Rect2(91, 44, 175, 50), 30, GOLD)
 	for index in Story.QUESTIONS.size():
 		var text: String = Story.QUESTIONS[index][0]
 		var read := index in review_read
@@ -1002,11 +1092,9 @@ func ask_question(index: int) -> void:
 func show_review_answer() -> void:
 	set_stage("review_answer")
 	var question: Array = Story.QUESTIONS[active_question]
-	late_panel(Rect2(65, 47, 780, 67))
-	story_label(question[0], Rect2(92, 53, 726, 55), 26, GOLD)
 	var speaker: String = question[1] if answer_step == 0 else "林默"
 	var clip: String = ["review_score_answer", "review_archive_answer", "aze_31"][active_question] if answer_step == 0 else ""
-	show_story_line(speaker, question[2 + answer_step], clip)
+	show_story_line(speaker, question[2 + answer_step], clip, active_question == 2)
 	story_continue(advance_answer)
 
 
@@ -1039,10 +1127,10 @@ func show_review_choice() -> void:
 	Props.put(page, "score_slip", REVIEW_SLIP)
 	if not restoring_audio:
 		Audio.effect(self, "01_paper_flip", -17.0)
-	confirm_button = button("确认复检", Rect2(655, 496, 251, 46), request_review_confirmation)
+	confirm_button = button("确认复检", Rect2(377, 500, 251, 46), request_review_confirmation)
 	confirm_button.self_modulate = Color("ffaaa2")
 	story_hotspot(Rect2(1134, 282, 89, 107), request_review_confirmation, "确认复检")
-	reject_button = button("拒绝复检", Rect2(930, 496, 251, 46), reject_review)
+	reject_button = button("拒绝复检", Rect2(652, 500, 251, 46), reject_review)
 
 
 func request_review_confirmation() -> void:
@@ -1140,8 +1228,8 @@ func tear_receipt() -> void:
 
 
 func show_refusal(step: int) -> void:
-	set_stage("refusal")
 	refusal_step = step
+	set_stage("refusal")
 	art.refusal_step = step
 	if step == 0:
 		play_late_ambience(REVIEW_HUM)
@@ -1162,7 +1250,6 @@ func show_refusal(step: int) -> void:
 			else:
 				Props.put(page, "score_slip", REVIEW_SLIP)
 				show_story_line("山羊广播", Story.REFUSAL_ALERT, "review_refusal")
-				story_dialogue.get_node("Portrait").position.x += 109
 		1:
 			var sheet := preload("res://assets/ending/art_watch_no001_sheet.png")
 			if not restoring_audio:
@@ -1179,7 +1266,7 @@ func show_refusal(step: int) -> void:
 				var image := TextureRect.new()
 				image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 				image.texture = frame
-				image.position = Vector2(512 + 321 * (index - 1), 143)
+				image.position = Vector2(330.5 + 321 * (index - 1), 143)
 				image.size = Vector2(298, 298)
 				image.mouse_filter = MOUSE_FILTER_IGNORE
 				page.add_child(image)
@@ -1197,11 +1284,11 @@ func show_refusal(step: int) -> void:
 			if not restoring_audio and not refusal_reply:
 				Audio.effect(self, "05_unlock", -18.0)
 				Audio.effect(self, "11_breath", -11.0)
+			cabinet_number(art)
 			if refusal_reply:
-				display_aze(true)
-				show_story_line("林默", "我们回去吧。")
+				show_story_line("林默", "我们回去吧。", "", true)
 			else:
-				show_story_line("阿泽", "……林默？", "aze_32")
+				show_story_line("阿泽", "……林默？", "aze_32", true)
 	story_continue(advance_refusal)
 
 

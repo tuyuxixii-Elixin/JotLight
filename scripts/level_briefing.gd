@@ -18,4 +18,4 @@ func _ready() -> void:
 	tutorial.schedule = "%d 秒   ·   同时 2 单   ·   每单 %d 秒" % [duration, order_seconds]
 	tutorial.practice_requested.connect(continued.emit)
 	add_child(tutorial)
-	Diagram.button(self, "BeginLevel", "跳过演示", Rect2(92, 629, 234, 58), continued.emit)
+	Diagram.button(self, "BeginLevel", "跳过演示", Diagram.LEFT_ACTION, continued.emit)

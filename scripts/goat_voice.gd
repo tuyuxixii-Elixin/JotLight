@@ -33,7 +33,8 @@ func speak(id: String, from_position := 0.0) -> float:
 
 
 func playback_snapshot() -> Dictionary:
-	if not playing:
+	# Godot 暂停声道时 playing 为 false，仍需保存正在播放的对白和播放点。
+	if not playing and not (stream_paused and has_stream_playback()):
 		return {}
 	return {"id": active_id, "at": get_playback_position()}
 

@@ -6,7 +6,11 @@ const SHED := preload("res://assets/feishu/sc_shed.png")
 const SHIFT := Vector2(0,-91)
 const GOLD := Color("ffdb8a")
 const KEY_HOOK := Vector2(978,154)
-const KEY_HOLE := Vector2(1070,233)
+const KEY_HOLE := Vector2(1068,233)
+const KEY_ART := preload("res://assets/ui/relic/key.png")
+const KEY_LENGTH := 213.0
+const KEY_ANGLE := -0.32
+const KEY_SCALE := 0.30
 const WOOL := Rect2(285,311,54,46)
 const LETTER := Rect2(727,174,72,83)
 const RULE_PAGE := Rect2(1016,88,103,134)
@@ -17,12 +21,16 @@ const CONTOURS := {
 	&"DoorButton":[948,231,973,213,1003,190,1047,157,1077,143,1110,137,1132,139,1147,145,1154,430,1111,434,1085,444,1063,438,1041,437,1020,442,1010,450,1003,476,981,485,966,484,940,477],
 	&"BoxButton":[1037,601,1047,553,1052,521,1057,501,1054,497,1055,489,1062,486,1072,468,1088,449,1104,437,1124,431,1144,431,1205,438,1246,446,1270,457,1279,463,1279,587,1237,600,1170,625,1157,636,1156,643,1042,609],
 	&"BedButton":[200,408,225,399,256,395,306,388,349,392,372,382,402,385,423,379,439,383,467,389,476,396,460,394,478,403,482,411,463,407,474,421,475,434,469,446,458,453,441,450,333,483,325,495,306,498,294,494,285,482,236,471,211,482],
-	&"DeskButton":[714,339,728,334,774,331,842,334,906,336,919,339,925,347,924,354,902,357,864,358,854,389,840,398,769,392,746,389,739,411,751,450,741,473,730,475,718,468,726,437,715,397,722,354,712,353],
+	&"DeskButton":[712,343,716,339,740,333,761,332,833,334,897,334,920,337,924,341,924,349,917,353,910,354,905,375,889,377,879,387,879,403,868,410,850,420,844,424,840,413,840,396,799,394,798,411,802,431,800,448,796,456,788,459,782,458,779,452,779,444,784,433,781,413,777,396,758,391,752,395,746,405,746,419,751,437,751,451,748,464,741,472,732,475,726,473,722,467,723,458,729,450,731,443,727,430,720,414,718,400,720,388,724,373,723,354,716,353,712,350],
 }
 const PAIL := [533,399,538,395,548,393,563,392,578,393,589,395,595,399,595,405,591,411,589,430,584,446,576,450,563,451,550,450,541,446,536,410,533,405]
 const PANEL_L := [53,404,62,393,108,382,121,384,128,396,130,561,126,582,114,590,78,601,64,600,58,590]
 const PANEL_R := [128,399,134,384,145,380,173,377,186,382,192,397,192,542,187,558,174,565,149,576,136,577,131,567]
 const LID := [1056,493,1072,464,1093,443,1115,433,1140,430,1202,438,1247,446,1278,462,1278,503,1203,522]
+const HINGE := Vector2(1132,471)+SHIFT
+const WIDTH := Vector2(147,29)
+const DEPTH := Vector2(-76,22)
+const UP := Vector2(0,-112)
 var cleared := false
 var light := false
 var open := false
@@ -39,7 +47,8 @@ var key_at := Vector2.ZERO
 var cabinet_open := false
 var cabinet_angle := 0.0
 var lid_angle := 0.0
-var bolt := 0.0
+var door := preload("res://scripts/shed_door.gd").new()
+var departure := 0.0
 var bucket_x := 35.0
 var glint := 0.0
 var focused_prop: StringName
@@ -140,6 +149,7 @@ func inspectable(key: String, id: StringName, bounds: Rect2, angle := 0.0) -> vo
 
 
 func _process(delta: float) -> void:
+	if departure > 0.0: return
 	var moving := cabinet_angle != float(cabinet_open) or lid_angle != float(open)
 	if not moving and not (exploring and (rule_glint or ready_door)): return
 	cabinet_angle = move_toward(cabinet_angle,float(cabinet_open),delta*3.2)
@@ -154,6 +164,7 @@ func _draw() -> void:
 	for i in 36:
 		draw_rect(Rect2(0,485+i*4,1280,4),Color("101413",smoothstep(0,33,i)))
 	closet()
+	door.paint(self,departure)
 	chest()
 	if outlines.has(focused_prop) and not (focused_prop == &"BedButton" and wool):
 		outline(outlines[focused_prop],focus_strength)
@@ -167,7 +178,9 @@ func _draw() -> void:
 			draw_line(at-Vector2(0,12),at+Vector2(0,10),Color("754221"),4,true)
 			draw_circle(at-Vector2(0,9),5,Color("251a0e"))
 			draw_circle(at-Vector2(1,10),3,Color("cea678"))
-		draw_set_transform(at+Vector2(0,10),1.46 if not key_drag else -0.25,Vector2.ONE*0.30)
+		var angle := KEY_ANGLE if key_drag else 1.46
+		var bow := at - Vector2.from_angle(angle)*KEY_LENGTH*KEY_SCALE if key_drag else at+Vector2(0,10)
+		draw_set_transform(bow,angle,Vector2.ONE*KEY_SCALE)
 		paint_key(self,strength_for(&"KeyButton"))
 		draw_set_transform(Vector2.ZERO)
 	if exploring and (rule_glint or ready_door):
@@ -176,10 +189,6 @@ func _draw() -> void:
 		draw_circle(pt,6+twinkle*18,Color(1,0.9,0.66,twinkle*0.22))
 		for axis in [Vector2.RIGHT,Vector2.DOWN]:
 			draw_line(pt-14*twinkle*axis,pt+14*twinkle*axis,Color("fff7de"),2,true)
-	if bolt > 0.0:
-		draw_texture_rect_region(SHED,Rect2(1040,201,122,67),Rect2(1040,212,122,67))
-		draw_texture_rect_region(SHED,Rect2(1041-58*bolt,203,121,60),Rect2(1041,294,121,60))
-		draw_line(Vector2(1147,62),Vector2(1152,336),Color("ffdb8a",bolt),2+bolt*5,true)
 	pails()
 	if exploring and grabbing:
 		var hand := Rect2(bucket_x+50,430,152,152)
@@ -187,18 +196,19 @@ func _draw() -> void:
 		POV.paint(self,POV.Pose.GRAB,hand,true)
 
 
-static func paint_key(canvas: CanvasItem, glow := 0.0) -> void:
-	var shape := points([24,-8,205,-8,213,-2,213,18,198,18,198,9,185,9,185,27,168,27,168,9,153,9,153,5,24,5])
-	shape.append(shape[0])
+# 局部原点是匙环中心，+X 指向齿尖。挂钩、背包、拖动与锁内遮挡共用这张画。
+static func paint_key(canvas: CanvasItem, glow := 0.0, length := KEY_LENGTH) -> void:
+	var ratio := KEY_ART.get_size().aspect()
+	var width := ratio * KEY_LENGTH / (1.0-0.5*ratio)
+	var start := -width*0.5
+	var end_uv := (length-start)/(KEY_LENGTH-start)
+	var quad := PackedVector2Array([Vector2(start,start), Vector2(length,start), Vector2(length,-start), Vector2(start,-start)])
+	var uv := PackedVector2Array([Vector2(1,0),Vector2(1,end_uv),Vector2(0,end_uv),Vector2.ZERO])
 	if glow > 0:
-		canvas.draw_polyline(shape,Color(GOLD,glow),18,true)
-		canvas.draw_arc(Vector2.ZERO,32,0,TAU,48,Color(GOLD,glow),30,true)
-	canvas.draw_colored_polygon(shape,Color("d59943"))
-	canvas.draw_polyline(shape,Color("311f10"),5,true)
-	canvas.draw_line(Vector2(29,-4),Vector2(204,-4),Color("ffdc86"),3,true)
-	canvas.draw_arc(Vector2.ZERO,32,0,TAU,48,Color("311d10"),23,true)
-	canvas.draw_arc(Vector2.ZERO,32,0,TAU,48,Color("bf8133"),14,true)
-	canvas.draw_arc(Vector2.ZERO,34,3.45,6.05,32,Color("ffe188"),5,true)
+		for i in 12:
+			var offset := Transform2D(0,Vector2.from_angle(i*TAU/12.0)*7)
+			canvas.draw_polygon(offset*quad,PackedColorArray([Color(2,1.7,1.2,glow)]),uv,KEY_ART)
+	canvas.draw_polygon(quad,PackedColorArray([Color.WHITE]),uv,KEY_ART)
 
 
 func paint_piece(vertices: PackedVector2Array, source: PackedVector2Array, tint: Color) -> void:
@@ -230,28 +240,75 @@ func closet() -> void:
 		outline(panel,strength_for(&"CabinetButton")*0.5)
 
 
+func rim(angle: float, section: float) -> Vector2:
+	# 半圆柱箱盖绕背面的长铰链转动。截面从前沿到后沿，后沿位置始终不变。
+	var d := 0.5+0.5*cos(PI*section)
+	var h := 0.40*sin(PI*section)
+	var rotated := Vector2(d,h).rotated(angle)
+	return HINGE+DEPTH*rotated.x+UP*rotated.y
+
+
 func lifted_lid() -> PackedVector2Array:
-	var shape := points(LID,SHIFT)
-	var t := smoothstep(0.0,1.0,lid_angle)
-	for i in shape.size():
-		shape[i] += Vector2(-17*t,-(71+0.45*(shape[i].y-356))*t)
-	return shape
+	var angle := 1.42*smoothstep(0.0,1.0,lid_angle)
+	var contour := PackedVector2Array()
+	for i in 13:
+		var left := rim(angle,i/12.0)
+		contour.append(left)
+		contour.append(left+WIDTH)
+	return Geometry2D.convex_hull(contour)
 
 
 func chest() -> void:
 	if lid_angle <= 0.01: return
 	var t := smoothstep(0.0,1.0,lid_angle)
-	var lid := lifted_lid()
-	var opening := points(LID,SHIFT)
-	draw_colored_polygon(opening,Color("2a2018"))
-	draw_polyline(opening,Color("ad8650"),4,true)
-	var interior := PackedVector2Array([opening[0],lid[0],lid[9],lid[8],opening[8],opening[9]])
-	draw_colored_polygon(interior,Color("463a29"))
-	draw_polyline(interior,Color("8e6c46"),5,true)
-	paint_piece(lid,points(LID),Color("bdad8e"))
-	outline(lid,strength_for(&"BoxButton"))
-	Props.paint(self,"note_book_front",Rect2(1093,398-42*t,71,74*t))
-	draw_line(Vector2(1056,403),Vector2(1202,430),Color("76603e"),8,true)
+	var angle := 1.42*t
+	var far := HINGE+WIDTH
+	var lip := HINGE+DEPTH
+	var raised := rim(angle,0)
+	# 背墙、内胆和前沿分别遮挡；铰链和箱体保持不动。
+	var cover := points(LID)
+	paint_piece(Transform2D(0,SHIFT)*cover,Transform2D(0,Vector2(0,-53))*cover,Color("bba996"))
+	var opening := PackedVector2Array([HINGE,far,lip+WIDTH,lip,HINGE])
+	draw_colored_polygon(opening,Color("160f0b"))
+	draw_polyline(opening,Color("6d5132"),6,true)
+	draw_polyline(opening,Color("af8650"),1.3,true)
+	# 箱盖右侧的弧面与拱顶共用同一截面。只画面向观察者的外壳。
+	var end := PackedVector2Array()
+	for i in 13: end.append(rim(angle,i/12.0)+WIDTH)
+	draw_colored_polygon(end,Color("33261a"))
+	draw_polyline(end,Color("19140f"),3,true)
+	for i in 12:
+		var a := rim(angle,i/12.0)
+		var b := rim(angle,(i+1)/12.0)
+		if WIDTH.cross(b-a) > -0.001: break
+		var face := PackedVector2Array([a,a+WIDTH,b+WIDTH,b])
+		var u := rim(0,i/12.0)-SHIFT
+		var v := rim(0,(i+1)/12.0)-SHIFT
+		paint_piece(face,PackedVector2Array([u,u+WIDTH,v+WIDTH,v]),Color.WHITE)
+		draw_line(a,b,Color("211b11"),2.2,true)
+	if WIDTH.cross(raised-HINGE) < -0.001:
+		# 内侧铺旧皮革，上沿铆钉和木纹跟随箱盖，避免一整块纯色遮片。
+		var inner := PackedVector2Array([raised,raised+WIDTH,far,HINGE])
+		paint_piece(inner,points([1066,553,1167,578,1161,616,1054,592]),Color("8d7153"))
+		inner.append(raised)
+		draw_polyline(inner,Color("1e170e"),7,true)
+		draw_polyline(inner,Color("87613e"),3,true)
+		var pivot := raised.lerp(far,0.5)
+		for i in 4:
+			draw_circle(inner[i].lerp(pivot,0.13),2.3,Color("ad844f"),true,-1,true)
+		for k in [0.14,0.85]:
+			var p: Vector2 = HINGE+WIDTH*k
+			draw_line(p-WIDTH*0.055,p+WIDTH*0.055,Color("2b1b13"),8,true)
+			draw_line(p-WIDTH*0.055,p+WIDTH*0.055,Color("966b40"),4,true)
+		# 书本在箱内，只露出前沿上方的部分。
+		var lift := smoothstep(0.36,0.93,t)
+		if lift > 0:
+			draw_set_transform(Vector2(1130,384),0.09)
+			Props.paint(self,"note_book_front",Rect2(-32,-31,64,62),Color(1,1,1,lift))
+			draw_set_transform(Vector2.ZERO)
+	draw_line(lip,lip+WIDTH,Color("33251a"),6,true)
+	draw_line(lip,lip+WIDTH,Color("977643"),2,true)
+	outline(lifted_lid(),strength_for(&"BoxButton"))
 
 
 func pail_shape(i: int) -> PackedVector2Array:

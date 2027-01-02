@@ -71,10 +71,8 @@ func _process(delta: float) -> void:
 		return
 	if get_tree().paused: return
 	elapsed += minf(delta,0.08)
-	if elapsed < 0.5:
-		source.reel.frame("workshop_door",elapsed,1.0,source.elapsed)
 	source.status.modulate.a = 1.0-smoothstep(0.0,0.28,elapsed)
-	picture.modulate.a = smoothstep(0.25,0.38,elapsed)
+	picture.modulate.a = smoothstep(0.04,0.19,elapsed)
 	vignette.modulate.a = lerpf(0.45,0.0,smoothstep(1.6,4.34,elapsed))
 	world.sample_at(elapsed)
 	if elapsed >= Stage.END:
@@ -90,6 +88,7 @@ func enter_workroom() -> void:
 		source.status.modulate.a = 1.0
 		source.wait_at_workroom_door()
 		source.door_prompt.text = "工作间加载失败，请重试。"
+		source.door_prompt.show()
 		queue_free()
 		return
 	set_process(false)

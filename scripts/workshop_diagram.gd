@@ -1,6 +1,9 @@
 extends Control
 
 # 一本横向装订的图解。手册与教学共用同一张图，教学只推进图中的演示时间。
+signal mode_selected(use_rhythm: bool)
+
+const Print = preload("res://scripts/workshop_print.gd")
 const UI = preload("res://scripts/game_ui.gd")
 const Machine = preload("res://scripts/plain_machine.gd")
 const Player = preload("res://scripts/player.gd")
@@ -13,6 +16,8 @@ const RED := Color("972f20")
 const GOLD := Color("e8be7f")
 const FAINT := Color("75482173")
 const CENTER := 548.0
+const LEFT_ACTION := Rect2(92, 629, 218, 64)
+const RIGHT_ACTION := Rect2(970, 629, 218, 64)
 const FLAVORS := [["原味", "鸡蛋"], ["巧克力", "香蕉"], ["红枣"]]
 enum Lesson { ORDERS, FLOW, MACHINES, CONTROLS, SPRINT, WARNING, REST }
 
@@ -24,9 +29,10 @@ var order_goal: int
 var order_total: int
 var recoveries: Array
 var phase_tabs: Array[Button] = []
+var mode_tabs: Array[Button] = []
 var icons := {}
 var stations := {}
-var ports: Texture2D
+var flow_item: TextureRect
 var mattress: Texture2D
 
 
@@ -62,26 +68,79 @@ static func tab(parent: Node, id: String, caption: String, index: int, action: C
 	for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
 		var active: bool = state in ["pressed", "hover_pressed"]
 		var style := StyleBoxFlat.new()
-		style.bg_color = PAPER if active else Color("203c35" if state == "normal" else "355549")
-		style.border_color = GOLD if active or state == "focus" else Color("978259")
+		style.bg_color = PAPER if active else Color("183d34" if state == "normal" else "305449")
+		style.border_color = GOLD if active or state == "focus" else Color("ac8754")
 		style.set_border_width_all(1)
 		style.border_width_bottom = 0
-		style.corner_radius_top_left = 12
-		style.corner_radius_top_right = 12
+		style.corner_radius_top_left = 7
+		style.corner_radius_top_right = 7
+		style.border_width_top = 4 if active else 1
+		if active:
+			style.border_color = RED
 		style.draw_center = state != "focus"
 		item.add_theme_stylebox_override(state, style)
-		item.add_theme_color_override("font_" + state + "_color", FIR if active else PAPER)
+		item.add_theme_color_override("font_" + state + "_color", RED if active else PAPER)
 	item.add_theme_color_override("font_color", PAPER)
 	return item
 
 
-static func cover(parent: Node, heading: String) -> void:
-	var shade := ColorRect.new()
-	shade.color = Color("0a1c19")
-	shade.size = Vector2(1280, 720)
-	parent.add_child(shade)
-	UI.image(parent, "title", Rect2(92, 5, 276, 94))
-	label(parent, heading, Rect2(460, 28, 360, 46), 25, GOLD)
+static func cover(parent: Node, heading: String, footer: String, warning := false) -> Print:
+	var frame := Print.new()
+	frame.name = "Cover"
+	frame.heading = heading
+	frame.footer = footer
+	frame.warning = warning
+	parent.add_child(frame)
+	UI.image(parent, "title", Rect2(99, 14, 245, 78))
+	return frame
+
+
+func add_mode_tabs() -> void:
+	label(self, "加工模式", Rect2(708, 19, 98, 46), 19, FIR)
+	var group := ButtonGroup.new()
+	for i in 2:
+		var tab_button := Button.new()
+		tab_button.name = "Rhythm" if i == 0 else "Classic"
+		tab_button.text = "节奏" if i == 0 else "经典"
+		tab_button.position = Vector2(819 + i * 106, 24)
+		tab_button.size = Vector2(106, 36)
+		tab_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		tab_button.add_theme_font_size_override("font_size", 19)
+		tab_button.toggle_mode = true
+		tab_button.button_group = group
+		for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+			var style := StyleBoxFlat.new()
+			var active: bool = state in ["pressed", "hover_pressed"]
+			style.bg_color = FIR if active else Color("e1c491" if state == "hover" else "f8e9c9")
+			style.border_color = RED if state == "focus" else FIR
+			style.set_border_width_all(2 if state == "focus" else 1)
+			style.draw_center = state != "focus"
+			style.corner_radius_top_left = 5 if i == 0 else 0
+			style.corner_radius_bottom_left = style.corner_radius_top_left
+			style.corner_radius_top_right = 5 if i == 1 else 0
+			style.corner_radius_bottom_right = style.corner_radius_top_right
+			tab_button.add_theme_stylebox_override(state, style)
+			tab_button.add_theme_color_override("font_" + state + "_color", PAPER if active else INK)
+		tab_button.add_theme_color_override("font_color", INK)
+		tab_button.pressed.connect(select_mode.bind(i == 0))
+		add_child(tab_button)
+		mode_tabs.append(tab_button)
+	set_mode(rhythm)
+
+
+func select_mode(use_rhythm: bool) -> void:
+	if rhythm == use_rhythm:
+		return
+	preload("res://scripts/game_audio.gd").effect(self, "05_dial", -16)
+	set_mode(use_rhythm)
+	mode_selected.emit(use_rhythm)
+
+
+func set_mode(use_rhythm: bool) -> void:
+	rhythm = use_rhythm
+	for i in mode_tabs.size():
+		mode_tabs[i].set_pressed_no_signal((i == 0) == rhythm)
+	queue_redraw()
 
 
 func setup(kind: Lesson, mode: bool, phase := 0) -> void:
@@ -98,7 +157,7 @@ func setup(kind: Lesson, mode: bool, phase := 0) -> void:
 			order_total = game.order_manager.order_limit()
 			label(self, "第一关共 %d 单   ·   至少交对 %d 单   ·   每单加 3 分" % [order_total, order_goal], Rect2(0, 379, 1096, 52), 25)
 		Lesson.FLOW:
-			ports = LevelArt.prop_texture(2, "ports", LevelArt.PORTS_FRAME)
+			setup_flow()
 		Lesson.MACHINES:
 			for station in get_tree().get_nodes_in_group("machines"):
 				stations[station.flavor] = station
@@ -106,13 +165,17 @@ func setup(kind: Lesson, mode: bool, phase := 0) -> void:
 				var title := "第 %d 轮" % (i + 1)
 				if i != phase:
 					title += "预览"
-				var item := button(self, "Round%d" % (i + 1), title, Rect2(295 + i * 174, 19, 158, 46), preview_round.bind(i), 20)
+				var item := button(self, "Round%d" % (i + 1), title, Rect2(76 + i * 180, 19, 158, 46), preview_round.bind(i), 20)
 				item.toggle_mode = true
 				item.add_theme_stylebox_override("pressed", item.get_theme_stylebox("hover"))
 				item.add_theme_stylebox_override("hover_pressed", item.get_theme_stylebox("hover"))
 				item.add_theme_color_override("font_pressed_color", INK)
 				item.add_theme_color_override("font_hover_pressed_color", INK)
 				phase_tabs.append(item)
+			if phase == 0:
+				add_mode_tabs()
+			else:
+				label(self, "节奏模式" if rhythm else "经典模式", Rect2(708, 19, 323, 46), 20, FIR)
 			preview_round(phase)
 		Lesson.REST, Lesson.WARNING:
 			recoveries = game.REST_RECOVERY
@@ -136,7 +199,8 @@ func _draw() -> void:
 	# 取手册纸页空白区域，留出整面空间给图示。
 	var paper := art("start_manual")
 	var dims := paper.get_size()
-	draw_texture_rect_region(paper, Rect2(Vector2.ZERO, size), Rect2(dims * Vector2(0.22, 0.23), dims * Vector2(0.57, 0.5)))
+	var crop := size * minf(dims.x * 0.57 / size.x, dims.y * 0.5 / size.y)
+	draw_texture_rect_region(paper, Rect2(Vector2.ZERO, size), Rect2(dims * Vector2(0.505, 0.48) - crop * 0.5, crop))
 	draw_rect(Rect2(1, 1, 1094, 448), Color("9e754b"), false, 2)
 	draw_rect(Rect2(10, 10, 1076, 430), FAINT, false, 1)
 	for x in [20, 1076]:
@@ -184,12 +248,15 @@ func draw_order() -> void:
 	var color := RED if urgent else INK
 	var fill := "red" if urgent else ("orange" if seconds <= 10 else "green")
 	var x := 128.0
-	var scale_factor := 840.0 / 404.0
-	draw_texture_rect(art("order_plain"), Rect2(x, 60, 840, 233), false)
-	words(str(seconds), x + 330 * scale_factor, 177, 68, color)
-	draw_texture_rect(art("fill_inner_" + fill), Rect2(x + 72 * scale_factor, 255, 665 * seconds / Orders.DURATIONS[0], 16), false)
+	picture(art("order_plain"), CENTER, 176, 840, 233)
+	words(str(seconds), 807, 192, 62, color)
+	var track := Rect2(x + 148, 256, 662, 14)
+	draw_rect(track, FAINT)
+	var bar := art("fill_inner_" + fill)
+	var part := seconds / float(Orders.DURATIONS[0])
+	draw_texture_rect_region(bar, Rect2(track.position, track.size * Vector2(part, 1)), Rect2(Vector2.ZERO, bar.get_size() * Vector2(part, 1)))
 	for i in 3:
-		var at: float = [450, 613, 816][i]
+		var at: float = [446, 629, 807][i]
 		var tint := RED if urgent and i == 2 else FIR
 		words(["口味", "数量", "红单优先" if urgent else "剩余秒数"][i], at, 48, 27, tint)
 		draw_line(Vector2(at, 71), Vector2(at, 117), tint, 2)
@@ -207,15 +274,32 @@ func machine(flavor: String, state: int, x: float, y: float, h: float) -> void:
 	picture(texture, x, y, 208, h, Rect2(texture.get_size() * bounds.position, texture.get_size() * bounds.size))
 
 
+func setup_flow() -> void:
+	var outline := ShaderMaterial.new()
+	outline.shader = preload("res://scripts/workshop_ports.gdshader")
+	for index in 2:
+		var half := AtlasTexture.new()
+		half.atlas = preload("res://assets/feishu/spr_workshop_ports.jpg")
+		half.region = Rect2(20 + index * 742, 18, 742, 441)
+		var port := TextureRect.new()
+		port.texture = half
+		port.material = outline
+		port.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		port.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		port.size = Vector2(202, 130)
+		port.position = Vector2(50 + 794 * index, 115)
+		port.mouse_filter = MOUSE_FILTER_IGNORE
+		add_child(port)
+	flow_item = UI.image(self, "milk_raw", Rect2(0, 0, 72, 92))
+	flow_item.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+
+
 func draw_flow() -> void:
 	var points := [151, 408, 688, 945]
 	var active := mini(3, int(elapsed * 0.5))
-	var half := ports.get_size() * Vector2(0.5, 1.0)
 	for i in 4:
 		var x: float = points[i]
 		if i == 0 or i == 3:
-			var origin := Vector2.ZERO if i == 0 else Vector2(half.x, 0)
-			picture(ports, x, 180, 202, 135, Rect2(origin, half))
 			picture(art("station_source" if i == 0 else "station_delivery"), x, 89, 174, 50)
 		else:
 			machine("原味", i, x, 147, 219)
@@ -228,7 +312,8 @@ func draw_flow() -> void:
 	var stops := [151, 472, 752, 945]
 	var bottle_x := lerpf(stops[active], stops[mini(active + 1, 3)], progress)
 	var item := "milk_raw" if active < 2 else ("milk_plain" if active == 2 else "icon_merit")
-	picture(art(item), bottle_x, 210 - sin(PI * progress) * 110, 72, 92)
+	flow_item.texture = art(item)
+	flow_item.position = Vector2(bottle_x, 210 - sin(PI * progress) * 110) - flow_item.size * 0.5
 	words("靠近按 E   ·   按口味选机器   ·   绿灯亮起 7 秒内取走", CENTER, 404, 25)
 
 
@@ -268,7 +353,7 @@ func draw_machines() -> void:
 		if hit:
 			picture(art("milk_" + UI.FLAVORS[flavor]), x + 64, 294, 74, 100)
 		picture(art("station_" + UI.FLAVORS[flavor]), x + 240, 118, 246, 68)
-		words("自动  %s 秒" % String.num(station.process_time), x + 240, 188, 21)
+		words("加工  %s 秒" % String.num(station.process_time), x + 240, 188, 21)
 		var start := x + 113
 		if method == Machine.WHISK:
 			for key in Machine.WHISK_COUNT:

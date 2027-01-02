@@ -19,25 +19,44 @@ func _ready() -> void:
 	plate.set_corner_radius_all(10)
 	add_theme_stylebox_override("panel", plate)
 	for index in 3:
-		var x := 20.0 + index * 99.0
+		# 所属面板加入树后才设定大小。相对中心锚点布局，避免首帧 size.x 为 0。
+		var x := (index - 1) * 99.0 - 39.0
 		var wheel := Button.new()
 		wheel.name = "Wheel%d" % index
-		wheel.position = Vector2(x, 33)
+		wheel.position = Vector2(x, 34)
 		wheel.size = Vector2(78, 42)
 		wheel.tooltip_text = "上下拖动转轮，也可滚动鼠标"
-		UI.skin(wheel)
+		wheel.clip_contents = true
+		style_part(wheel,true)
 		var window := Label.new()
 		window.text = "0"
 		wheel.add_child(window)
-		UI.ink(window, Rect2(0, 0, 78, 40), 30, UI.DOT_MATRIX_FONT)
+		UI.ink(window, Rect2(Vector2.ZERO,wheel.size), 30, UI.DOT_MATRIX_FONT)
 		window.add_theme_color_override("font_color", Color("ffdea0"))
 		wheel.pressed.connect(press_wheel.bind(index))
 		wheel.gui_input.connect(wheel_input.bind(index))
 		add_child(wheel)
+		wheel.set_anchors_preset(Control.PRESET_CENTER_TOP,true)
 		wheels.append(wheel)
 		windows.append(window)
-		add_arrow(index, 1, Vector2(x + 12, 4))
-		add_arrow(index, -1, Vector2(x + 12, 76))
+		add_arrow(index, 1, Vector2(x + 12, 5))
+		add_arrow(index, -1, Vector2(x + 12, 80))
+
+
+func style_part(part: Button, is_wheel: bool) -> void:
+	part.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	part.add_theme_font_size_override("font_size",14)
+	part.add_theme_color_override("font_color", Color("ffdda2"))
+	for mode in ["normal","focus","hover","pressed"]:
+		var inset := StyleBoxFlat.new()
+		inset.bg_color = Color("211a15" if is_wheel else "5c4831")
+		if mode == "focus": inset.bg_color = Color.TRANSPARENT
+		if mode == "hover": inset.bg_color = Color("865027")
+		if mode == "pressed": inset.bg_color = Color("19140f")
+		inset.border_color = Color("927446" if mode == "normal" else "f8cd80")
+		inset.set_border_width_all(2 if is_wheel else 1)
+		inset.set_corner_radius_all(5)
+		part.add_theme_stylebox_override(mode,inset)
 
 func add_arrow(index: int, step: int, at: Vector2) -> void:
 	var arrow := Button.new()
@@ -46,9 +65,10 @@ func add_arrow(index: int, step: int, at: Vector2) -> void:
 	arrow.size = Vector2(54, 25)
 	arrow.text = "▲" if step > 0 else "▼"
 	arrow.focus_mode = FOCUS_NONE
-	UI.skin(arrow)
+	style_part(arrow,false)
 	arrow.pressed.connect(turn.bind(index, step))
 	add_child(arrow)
+	arrow.set_anchors_preset(Control.PRESET_CENTER_TOP,true)
 
 func press_wheel(index: int) -> void:
 	if not dragged: turn(index, 1)

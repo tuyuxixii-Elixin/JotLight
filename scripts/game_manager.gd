@@ -1,5 +1,6 @@
 extends Node
 const UI = preload("res://scripts/game_ui.gd")
+const WorkshopPrint = preload("res://scripts/workshop_print.gd")
 var held_image: TextureRect
 var held_name: Label
 var last_held := "*"
@@ -137,7 +138,7 @@ func setup_level(level: int) -> void:
 	if level >= 2:
 		$"../WorkshopFloor".apply_level_art(level)
 
-	phase_label.text = "第 %d / %d 关" % [current_phase, LEVEL_ENDS.size()]
+	phase_label.text = "第 %d 轮" % current_phase
 	order_manager.configure_phase(current_phase)
 	update_quota()
 	refresh_acceptance()
@@ -147,6 +148,7 @@ func setup_level(level: int) -> void:
 
 func show_level_start() -> void:
 	get_tree().paused = true
+	$"../HUD".hide()
 	level_transition = LevelTransition.new()
 	level_transition.name = "LevelStart"
 	level_transition.level = current_phase
@@ -192,6 +194,8 @@ func end_level(play_result_voice := true, index := 0, voice_time := 0.0) -> void
 	order_manager.clear_orders()
 	reset_production()
 	$"../HUD/PhaseBroadcast".end_broadcast()
+	# 结算只读纸面记录，切掉背后的倒计时、预估分和冲刺栏。
+	$"../HUD".hide()
 	level_transition = LevelTransition.new()
 	level_transition.name = "LevelResult"
 	level_transition.level = current_phase
@@ -214,6 +218,7 @@ func close_level_transition() -> void:
 	level_transition.hide()
 	level_transition.queue_free()
 	level_transition = null
+	$"../HUD".show()
 
 
 func advance_level() -> void:
@@ -490,26 +495,21 @@ func skin_hud():
 	clock.position.x = 1034 # 右上角留给常驻设置按钮
 	clock.color = Color.TRANSPARENT
 	UI.image(clock,"timer",Rect2(-7,-5,174,66),true)
-	UI.ink(time_label,Rect2(50,6,70,43),34,UI.DOT_MATRIX_FONT)
-	UI.ink(phase_label,Rect2(19,56,128,32),17)
+	UI.number(time_label, Rect2(45, 3, 78, 43), 31)
+	UI.ink(phase_label, Rect2(-7, 60, 174, 32), 17)
 	phase_label.add_theme_color_override("font_color",Color("fff0cc"))
-	var level_badge := StyleBoxFlat.new()
-	level_badge.bg_color = Color("392d42")
-	level_badge.border_color = Color("b99362")
-	level_badge.set_border_width_all(1)
-	level_badge.set_corner_radius_all(4)
-	phase_label.add_theme_stylebox_override("normal",level_badge)
+	WorkshopPrint.backing(phase_label, WorkshopPrint.METER)
 	panel.color = Color.TRANSPARENT
 	UI.image(panel,"cortisol",Rect2(-4,2,247,76),true)
-	UI.ink(label,Rect2(134,9,47,33),26,UI.DOT_MATRIX_FONT)
+	UI.number(label, Rect2(122, 6, 65, 38), 24)
 	bar.position = Vector2(56,48)
 	bar.size = Vector2(162,15)
 	bar.add_theme_stylebox_override("background",StyleBoxEmpty.new())
 	UI.image(hud,"merit_points",Rect2(7,131,236,53),true)
-	UI.ink(score_label,Rect2(120,136,96,42),25,UI.DOT_MATRIX_FONT)
+	UI.number(score_label, Rect2(108, 138, 106, 42), 24)
 	goal_label = hud_tag("Quota", Rect2(12,188,232,37), 18)
 	acceptance_label = hud_tag("Acceptance", Rect2(12,457,282,37), 17)
-	feedback = hud_tag("Change", Rect2(12,508,282,35), 16)
+	feedback = hud_tag("Change", Rect2(12,503,282,48), 16, WorkshopPrint.METER)
 	feedback.hide()
 	$"../HandLabel".hide()
 	UI.image(hud,"hand_panel",Rect2(7,3,245,51))
@@ -529,17 +529,12 @@ func update_hand():
 	held_image.visible = not item.is_empty()
 	if held_image.visible: held_image.texture = UI.tex("milk_"+key)
 
-func hud_tag(node_name: String, bounds: Rect2, font_size: int) -> Label:
+func hud_tag(node_name: String, bounds: Rect2, font_size: int, art := WorkshopPrint.GREEN_BANNER) -> Label:
 	var tag := Label.new()
 	tag.name = node_name
 	$"../HUD".add_child(tag)
 	UI.ink(tag, bounds, font_size)
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("172a25f2")
-	style.border_color = Color("bc935a")
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(6)
-	tag.add_theme_stylebox_override("normal", style)
+	WorkshopPrint.backing(tag, art)
 	tag.add_theme_color_override("font_color", Color("ffe4af"))
 	return tag
 
